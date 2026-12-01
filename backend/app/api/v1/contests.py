@@ -8,7 +8,10 @@ from backend.app.core.audit import record_audit_log
 from backend.app.core.cache import app_cache, invalidate_contest_caches
 from backend.app.core.contest_access import (
     can_access_contest,
+    contest_has_password,
     ensure_contest_access,
+    ensure_contest_password_verified,
+    has_verified_contest_password,
     is_contest_restricted,
     is_user_allowed,
 )
@@ -24,6 +27,7 @@ from backend.app.schemas.schemas import (
     ContestAddClassroomRequest,
     ContestAddUsersRequest,
     ContestCreateRequest,
+    ContestJoinRequest,
     ContestUpdateRequest,
 )
 
@@ -46,6 +50,28 @@ def _contest_status(c: dict) -> str:
     if now > en:
         return "ENDED"
     return "RUNNING"
+
+
+def _normalize_password(raw: Optional[str]) -> Optional[str]:
+    cleaned = (raw or "").strip()
+    return cleaned if cleaned else None
+
+
+def _attach_password_fields(c: dict, staff: bool, verified: bool) -> dict:
+    """
+    Exposes `has_password`, `password_verified`, and `requires_password` cleanly while
+    stripping the raw `password` string from any non-staff response.
+    """
+    raw_pw = _normalize_password(c.get("password"))
+    has_pw = raw_pw is not None
+    c["has_password"] = has_pw
+    c["password_verified"] = True if (staff or not has_pw) else bool(verified)
+    c["requires_password"] = bool(has_pw and not staff and not verified)
+    if staff:
+        c["password"] = raw_pw
+    else:
+        c.pop("password", None)
+    return c
 
 
 @router.get("")
@@ -89,6 +115,7 @@ def list_contests(
     restricted_set = {int(r["contest_id"]) for r in restricted_rows}
 
     registered_set: set[int] = set()
+    verified_pw_set: set[int] = set()
     allowed_set: set[int] = set()
     user_classrooms: set[int] = set()
     if current_user:
@@ -98,6 +125,12 @@ def list_contests(
             (uid, *cids),
         )
         registered_set = {int(r["contest_id"]) for r in reg_rows}
+
+        ver_rows = db.fetchall(
+            f"SELECT contest_id FROM contest_access WHERE user_id = %s AND contest_id IN ({ph})",
+            (uid, *cids),
+        )
+        verified_pw_set = {int(r["contest_id"]) for r in ver_rows}
 
         if not staff:
             cls_rows = db.fetchall(
@@ -142,6 +175,7 @@ def list_contests(
         r["block_old_code"] = bool(r.get("block_old_code"))
         r["is_restricted"] = is_restricted
         r["is_registered"] = cid in registered_set
+        _attach_password_fields(r, staff, cid in verified_pw_set)
         items.append(r)
 
     res = {"items": items}
@@ -178,13 +212,14 @@ def create_contest(
         if not db.fetchone("SELECT 1 FROM classrooms WHERE id = %s AND deleted_at IS NULL", (cl_id,)):
             raise HTTPException(status_code=400, detail=f"Classroom ID {cl_id} not found.")
 
+    normalized_pw = _normalize_password(payload.password)
     cid = db.insert_returning_id(
         """
         INSERT INTO contests (
             title, description, start_time, end_time, visibility, classroom_id,
             penalty_minutes, freeze_before_end_minutes, is_scoreboard_enabled,
-            block_old_code, created_by
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            block_old_code, password, created_by
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             payload.title,
@@ -197,6 +232,7 @@ def create_contest(
             payload.freeze_before_end_minutes,
             payload.is_scoreboard_enabled,
             bool(payload.block_old_code),
+            normalized_pw,
             current_user["id"],
         ),
     )
@@ -228,7 +264,8 @@ def create_contest(
         db, current_user["id"], "contest.create", "contest", str(cid), get_client_ip(request)
     )
     invalidate_contest_caches()
-    return db.fetchone("SELECT * FROM contests WHERE id = %s", (cid,))
+    created = db.fetchone("SELECT * FROM contests WHERE id = %s", (cid,))
+    return _attach_password_fields(created, True, True)
 
 
 def _get_contest_or_404(db: Database, contest_id: int) -> dict:
@@ -270,6 +307,15 @@ def get_contest(
             (contest_id, current_user["id"]),
         )
     )
+    staff = is_staff(current_user)
+    verified = has_verified_contest_password(db, c, current_user)
+    _attach_password_fields(c, staff, verified)
+
+    if c["requires_password"]:
+        # Block problem list completely until the student unlocks the contest password
+        c["problems"] = []
+        return c
+
     problems = db.fetchall(
         """
         SELECT cp.label, cp.points, p.id, p.code, p.title, p.difficulty, p.visibility, p.time_limit_ms, p.memory_limit_mb
@@ -280,12 +326,55 @@ def get_contest(
         """,
         (contest_id,),
     )
-    if not is_staff(current_user):
+    if not staff:
         for p in problems:
             p.pop("visibility", None)
     # Hide problem list before contest starts for non-staff
-    c["problems"] = problems if (is_staff(current_user) or c["status"] != "UPCOMING") else []
+    c["problems"] = problems if (staff or c["status"] != "UPCOMING") else []
     return c
+
+
+@router.post("/{contest_id}/join")
+def join_contest(
+    contest_id: int,
+    payload: ContestJoinRequest,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db: Database = Depends(get_db),
+):
+    """
+    Verifies the optional contest password (when set) and records permanent access
+    in `contest_access` + participation in `contest_participants` so students never
+    have to re-enter the password on subsequent page loads or problem switches.
+    """
+    c = _get_contest_or_404(db, contest_id)
+    ensure_contest_access(db, c, current_user)
+
+    uid = int(current_user["id"])
+    if contest_has_password(c) and not is_staff(current_user):
+        already = db.fetchone(
+            "SELECT 1 FROM contest_access WHERE contest_id = %s AND user_id = %s LIMIT 1",
+            (contest_id, uid),
+        )
+        if not already:
+            expected_pw = _normalize_password(c.get("password")) or ""
+            provided_pw = (payload.password or "").strip()
+            if provided_pw != expected_pw:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Mật khẩu kỳ thi không chính xác",
+                )
+            db.execute(
+                "INSERT INTO contest_access (contest_id, user_id) VALUES (%s, %s)",
+                (contest_id, uid),
+            )
+
+    _register_user(db, contest_id, uid)
+    record_audit_log(
+        db, uid, "contest.join", "contest", str(contest_id), get_client_ip(request)
+    )
+    invalidate_contest_caches()
+    return {"joined": True, "contest_id": contest_id, "password_verified": True}
 
 
 @router.post("/{contest_id}/register")
@@ -297,6 +386,7 @@ def register_contest(
     c = _get_contest_or_404(db, contest_id)
     if not can_access_contest(db, c, current_user):
         raise HTTPException(status_code=403, detail="You are not allowed to join this contest.")
+    ensure_contest_password_verified(db, c, current_user)
     _register_user(db, contest_id, int(current_user["id"]))
     invalidate_contest_caches()
     return {"registered": True, "contest_id": contest_id}
@@ -346,10 +436,22 @@ def update_contest(
             sets.append(f"{field} = %s")
             params.append(bool(val) if field in ("is_hidden", "block_old_code") else val)
 
+    password_changed = False
+    if "password" in payload.model_fields_set:
+        new_pw = _normalize_password(payload.password)
+        old_pw = _normalize_password(existing.get("password"))
+        sets.append("password = %s")
+        params.append(new_pw)
+        if new_pw != old_pw:
+            password_changed = True
+
     if sets:
         sets.append("updated_at = CURRENT_TIMESTAMP")
         params.append(contest_id)
         db.execute(f"UPDATE contests SET {', '.join(sets)} WHERE id = %s", tuple(params))
+
+    if password_changed:
+        db.execute("DELETE FROM contest_access WHERE contest_id = %s", (contest_id,))
 
     if payload.problems is not None:
         db.execute("DELETE FROM contest_problems WHERE contest_id = %s", (contest_id,))
@@ -374,6 +476,7 @@ def update_contest(
     c["is_hidden"] = bool(c.get("is_hidden"))
     c["block_old_code"] = bool(c.get("block_old_code"))
     c["is_restricted"] = is_contest_restricted(db, contest_id)
+    _attach_password_fields(c, True, True)
     return c
 
 
@@ -579,6 +682,7 @@ def get_scoreboard(
 ):
     c = _get_contest_or_404(db, contest_id)
     ensure_contest_access(db, c, current_user)
+    ensure_contest_password_verified(db, c, current_user)
     if not c["is_scoreboard_enabled"] and not is_staff(current_user):
         raise HTTPException(status_code=403, detail="Scoreboard is disabled for this contest.")
 

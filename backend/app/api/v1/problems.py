@@ -15,7 +15,7 @@ from backend.app.core.cache import (
     invalidate_problem_caches,
     invalidate_submission_caches,
 )
-from backend.app.core.contest_access import can_access_contest, get_active_code_blocking_contests
+from backend.app.core.contest_access import can_enter_contest, get_active_code_blocking_contests
 from backend.app.core.database import Database, get_db
 from backend.app.core.problem_access import (
     ensure_problem_access,
@@ -34,6 +34,7 @@ from backend.app.schemas.schemas import (
     ProblemAccessUpdateRequest,
     ProblemCreateRequest,
     ProblemUpdateRequest,
+    TestcaseBulkDeleteRequest,
 )
 from backend.app.services.problem_auto_import import (
     MAX_AUTO_IMPORT_BYTES,
@@ -632,7 +633,7 @@ def get_problem(
             """,
             (contest_id, pid),
         )
-        if c_row and can_access_contest(db, c_row, current_user):
+        if c_row and can_enter_contest(db, c_row, current_user):
             now_dt = datetime.now(timezone.utc)
             st_val, en_val = c_row["start_time"], c_row["end_time"]
             st_dt = (
@@ -959,6 +960,107 @@ def update_problem_access(
         "submission_retention_mode": refreshed.get("submission_retention_mode") or "latest",
         "allowed_users": users,
         "allowed_user_ids": [int(u["id"]) for u in users],
+    }
+
+
+@router.post("/{problem_id}/testcases/bulk-delete")
+def bulk_delete_problem_testcases(
+    problem_id: int,
+    payload: TestcaseBulkDeleteRequest,
+    request: Request,
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+    storage: BaseStorage = Depends(get_storage),
+):
+    """
+    Permanently deletes selected testcases (or all testcases when delete_all=True) of a problem
+    from Cloudflare R2 / object storage AND Neon PostgreSQL, then flushes related caches.
+    """
+    prob = db.fetchone("SELECT * FROM problems WHERE id = %s AND deleted_at IS NULL", (problem_id,))
+    if not prob:
+        raise HTTPException(status_code=404, detail="Problem not found.")
+    if not _can_edit_problem(current_user, prob):
+        raise HTTPException(
+            status_code=403,
+            detail="Bạn chỉ có quyền xóa test case cho bài tập do mình tạo hoặc cần quyền Admin.",
+        )
+
+    if payload.delete_all:
+        tc_rows = db.fetchall(
+            "SELECT id, input_storage_key, output_storage_key FROM testcases WHERE problem_id = %s",
+            (problem_id,),
+        )
+    else:
+        unique_ids = list(dict.fromkeys(int(tid) for tid in payload.testcase_ids if int(tid) > 0))
+        if not unique_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="Vui lòng chọn ít nhất một test case để xóa hoặc bật xóa tất cả.",
+            )
+        ph = ", ".join(["%s"] * len(unique_ids))
+        tc_rows = db.fetchall(
+            f"SELECT id, input_storage_key, output_storage_key FROM testcases WHERE problem_id = %s AND id IN ({ph})",
+            (problem_id, *unique_ids),
+        )
+
+    if not tc_rows:
+        return {
+            "deleted_count": 0,
+            "deleted_storage_files": 0,
+            "problem_id": problem_id,
+            "delete_all": bool(payload.delete_all),
+        }
+
+    # 1. Remove input/output objects from Cloudflare R2 first (resilient if a file was already missing)
+    deleted_storage_files = 0
+    for tc in tc_rows:
+        for col in ("input_storage_key", "output_storage_key"):
+            key = (tc.get(col) or "").strip()
+            if not key or key == "pending":
+                continue
+            try:
+                storage.delete(key)
+                deleted_storage_files += 1
+            except Exception as exc:
+                logger.warning(
+                    "Failed deleting R2/storage key '%s' for testcase #%s (problem #%s): %s",
+                    key,
+                    tc["id"],
+                    problem_id,
+                    exc,
+                )
+
+    # 2. Permanently delete records from Neon PostgreSQL (cleaning submission_results references first)
+    tc_ids = [int(r["id"]) for r in tc_rows]
+    ph_del = ", ".join(["%s"] * len(tc_ids))
+    db.execute(f"DELETE FROM submission_results WHERE testcase_id IN ({ph_del})", tuple(tc_ids))
+    db.execute(
+        f"DELETE FROM testcases WHERE problem_id = %s AND id IN ({ph_del})",
+        (problem_id, *tc_ids),
+    )
+
+    # 3. Audit log & flush in-memory TTL caches immediately
+    record_audit_log(
+        db,
+        current_user["id"],
+        "testcase.bulk_delete",
+        "problem",
+        str(problem_id),
+        get_client_ip(request),
+        {
+            "delete_all": bool(payload.delete_all),
+            "deleted_count": len(tc_ids),
+            "deleted_storage_files": deleted_storage_files,
+        },
+    )
+    invalidate_problem_caches()
+    app_cache.invalidate_prefix("admin_storage_stats:")
+
+    return {
+        "deleted_count": len(tc_ids),
+        "deleted_storage_files": deleted_storage_files,
+        "problem_id": problem_id,
+        "delete_all": bool(payload.delete_all),
     }
 
 

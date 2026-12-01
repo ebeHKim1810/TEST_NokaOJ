@@ -234,6 +234,19 @@ export const api = {
     }),
   deleteTestcase: (testcaseId: number) =>
     request<any>(`/testcases/${testcaseId}`, { method: 'DELETE' }),
+  bulkDeleteTestcases: (
+    problemId: number,
+    payload: { testcase_ids?: number[]; delete_all?: boolean }
+  ) =>
+    request<{
+      deleted_count: number;
+      deleted_storage_files: number;
+      problem_id: number;
+      delete_all: boolean;
+    }>(`/problems/${problemId}/testcases/bulk-delete`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   createTestcaseGroup: (problemId: number, payload: any) =>
     request<any>(`/testcases/problem/${problemId}/groups`, {
       method: 'POST',
@@ -310,6 +323,11 @@ export const api = {
     request<any>(`/contests/${id}`, { method: 'DELETE' }),
   registerContest: (id: number | string) =>
     request<any>(`/contests/${id}/register`, { method: 'POST' }),
+  joinContest: (id: number | string, password: string) =>
+    request<{ joined: boolean; contest_id: number; password_verified: boolean }>(`/contests/${id}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
   getScoreboard: (id: number | string) =>
     request<any>(`/contests/${id}/scoreboard`, { cacheTtlMs: 10_000 }),
   getContestAccess: (id: number | string) => request<any>(`/contests/${id}/access`),
@@ -372,6 +390,10 @@ export const api = {
   ) => request<any>(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteUser: (id: number) => request<any>(`/users/${id}`, { method: 'DELETE' }),
   getAdminStats: () => request<any>('/admin/stats', { cacheTtlMs: 20_000 }),
+  getAdminStorageStats: (refresh = false) =>
+    request<any>(`/admin/storage-stats${refresh ? '?refresh=true' : ''}`, {
+      cacheTtlMs: refresh ? 0 : 60_000,
+    }),
   getAdminSettings: () => request<any>('/admin/settings'),
   updateAdminSettings: (settings: Record<string, string>) =>
     request<any>('/admin/settings', { method: 'PUT', body: JSON.stringify({ settings }) }),

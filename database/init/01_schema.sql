@@ -167,6 +167,15 @@ ALTER TABLE problems ADD COLUMN IF NOT EXISTS checker_language VARCHAR(32) NOT N
 ALTER TABLE problems ADD COLUMN IF NOT EXISTS submission_retention_mode VARCHAR(16) NOT NULL DEFAULT 'latest';
 ALTER TABLE contests ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE contests ADD COLUMN IF NOT EXISTS block_old_code BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS password VARCHAR(100) NULL;
+
+CREATE TABLE IF NOT EXISTS contest_access (
+    contest_id INTEGER NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    verified_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (contest_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_contest_access_user ON contest_access(user_id, contest_id);
 
 CREATE TABLE IF NOT EXISTS problem_allowed_users (
     problem_id INTEGER NOT NULL REFERENCES problems(id) ON DELETE CASCADE,

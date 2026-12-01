@@ -64,7 +64,7 @@ app_cache = InMemoryTTLCache(max_entries=1024)
 
 
 def invalidate_problem_caches() -> None:
-    app_cache.invalidate_prefix("problems:", "problem_detail:", "tags:", "admin_stats:")
+    app_cache.invalidate_prefix("problems:", "problem_detail:", "tags:", "admin_stats:", "admin_storage_stats:")
 
 
 def invalidate_contest_caches() -> None:
@@ -72,7 +72,7 @@ def invalidate_contest_caches() -> None:
 
 
 def invalidate_submission_caches() -> None:
-    app_cache.invalidate_prefix("problems:", "scoreboard:", "admin_stats:")
+    app_cache.invalidate_prefix("problems:", "scoreboard:", "admin_stats:", "admin_storage_stats:")
 
 
 def invalidate_user_caches(user_id: Optional[int] = None) -> None:

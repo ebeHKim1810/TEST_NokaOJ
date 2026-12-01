@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Save, Upload, Download, Trash2, Plus, Sparkles, Code2, Shield, HardDrive } from 'lucide-react';
 import { api } from '../services/api';
@@ -112,16 +112,29 @@ export const AdminProblemManagerPage: React.FC = () => {
   const [newTc, setNewTc] = useState({ name: '', input_data: '', expected_output: '', is_sample: false });
   const [zipWarnings, setZipWarnings] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<TestcaseItem | null>(null);
+  const [selectedTcIds, setSelectedTcIds] = useState<Set<number>>(new Set());
+  const [bulkDeleteMode, setBulkDeleteMode] = useState<'selected' | 'all' | null>(null);
+  const [bulkDeletingTc, setBulkDeletingTc] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   const loadTestcases = (pid: number) => {
     api
       .listTestcases(pid)
       .then((res) => {
-        setTestcases(res.items || []);
+        const loaded: TestcaseItem[] = res.items || [];
+        setTestcases(loaded);
         setGroups(res.groups || []);
+        setSelectedTcIds(new Set());
       })
       .catch((e) => toast(e.message, 'error'));
   };
+
+  useEffect(() => {
+    if (!selectAllRef.current) return;
+    const total = testcases.length;
+    const selected = selectedTcIds.size;
+    selectAllRef.current.indeterminate = selected > 0 && selected < total;
+  }, [testcases.length, selectedTcIds]);
 
   useEffect(() => {
     if (!isNew && id) {
@@ -744,11 +757,65 @@ export const AdminProblemManagerPage: React.FC = () => {
             </div>
           </form>
 
+          {/* Bulk Delete Action Bar */}
+          {testcases.length > 0 && (
+            <div className="noka-section px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-zinc-50/60 dark:bg-[#14171D]">
+              <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                Tổng cộng <strong className="font-mono text-zinc-900 dark:text-zinc-100">{testcases.length}</strong> test case
+                {selectedTcIds.size > 0 && (
+                  <>
+                    {' '}· Đã chọn{' '}
+                    <strong className="font-mono text-[#9B3558] dark:text-[#F1B4C8]">
+                      {selectedTcIds.size}
+                    </strong>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={selectedTcIds.size === 0 || bulkDeletingTc}
+                  onClick={() => setBulkDeleteMode('selected')}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-500 bg-rose-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-rose-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-rose-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Xóa đã chọn ({selectedTcIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkDeletingTc}
+                  onClick={() => setBulkDeleteMode('all')}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Xóa tất cả test case
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Testcase List */}
           <div className="noka-section overflow-x-auto">
             <table className="noka-table text-xs">
               <thead>
                 <tr>
+                  <th className="w-10 text-center">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      aria-label="Chọn tất cả test case"
+                      title="Chọn tất cả"
+                      disabled={testcases.length === 0}
+                      checked={testcases.length > 0 && selectedTcIds.size === testcases.length}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedTcIds(new Set(testcases.map((t) => t.id)));
+                        } else {
+                          setSelectedTcIds(new Set());
+                        }
+                      }}
+                    />
+                  </th>
                   <th>#</th>
                   <th>Tên</th>
                   <th>Input Preview</th>
@@ -762,11 +829,29 @@ export const AdminProblemManagerPage: React.FC = () => {
               <tbody>
                 {testcases.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-6 text-center text-zinc-500">Chưa có testcase nào.</td>
+                    <td colSpan={9} className="py-6 text-center text-zinc-500">Chưa có testcase nào.</td>
                   </tr>
                 ) : (
-                  testcases.map((tc, idx) => (
-                    <tr key={tc.id}>
+                  testcases.map((tc, idx) => {
+                    const isChecked = selectedTcIds.has(tc.id);
+                    return (
+                    <tr key={tc.id} className={isChecked ? 'bg-rose-50/50 dark:bg-rose-950/20' : ''}>
+                      <td className="text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn testcase ${tc.name}`}
+                          checked={isChecked}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setSelectedTcIds((prev) => {
+                              const next = new Set(prev);
+                              if (checked) next.add(tc.id);
+                              else next.delete(tc.id);
+                              return next;
+                            });
+                          }}
+                        />
+                      </td>
                       <td className="font-mono text-zinc-500">{idx + 1}</td>
                       <td className="font-mono font-medium">{tc.name}</td>
                       <td>
@@ -807,7 +892,8 @@ export const AdminProblemManagerPage: React.FC = () => {
                         </button>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -833,6 +919,40 @@ export const AdminProblemManagerPage: React.FC = () => {
         danger
         onConfirm={confirmDeleteTc}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteMode !== null}
+        title={bulkDeleteMode === 'all' ? 'Xác nhận xóa tất cả Testcase' : 'Xác nhận xóa Testcase đã chọn'}
+        description={`Bạn có chắc chắn muốn xóa vĩnh viễn ${
+          bulkDeleteMode === 'all' ? testcases.length : selectedTcIds.size
+        } test case này khỏi hệ thống và bộ nhớ lưu trữ không?`}
+        confirmLabel={bulkDeletingTc ? 'Đang xóa...' : 'Xóa vĩnh viễn'}
+        danger
+        onConfirm={async () => {
+          if (!id || !bulkDeleteMode || bulkDeletingTc) return;
+          setBulkDeletingTc(true);
+          try {
+            const res = await api.bulkDeleteTestcases(
+              Number(id),
+              bulkDeleteMode === 'all'
+                ? { delete_all: true }
+                : { testcase_ids: Array.from(selectedTcIds) }
+            );
+            toast(
+              `Đã xóa vĩnh viễn ${res.deleted_count} test case (${res.deleted_storage_files} file trên kho lưu trữ).`,
+              'success'
+            );
+            setBulkDeleteMode(null);
+            setSelectedTcIds(new Set());
+            loadTestcases(Number(id));
+          } catch (err: any) {
+            toast(err.message || 'Không thể xóa hàng loạt test case.', 'error');
+          } finally {
+            setBulkDeletingTc(false);
+          }
+        }}
+        onCancel={() => !bulkDeletingTc && setBulkDeleteMode(null)}
       />
 
       <DeleteProblemConfirmDialog

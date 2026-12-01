@@ -117,6 +117,57 @@ def can_access_contest(db: Database, contest: Dict[str, Any], user: Optional[dic
     return True
 
 
+def contest_has_password(contest: Dict[str, Any]) -> bool:
+    """True when the contest has a non-empty access password configured."""
+    return bool((contest.get("password") or "").strip())
+
+
+def has_verified_contest_password(
+    db: Database, contest: Dict[str, Any], user: Optional[dict]
+) -> bool:
+    """
+    True if no password is required, user is staff, or user has already unlocked
+    this contest via POST /api/v1/contests/{id}/join (persisted in contest_access).
+    """
+    if is_staff(user):
+        return True
+    if not contest_has_password(contest):
+        return True
+    if not user:
+        return False
+    row = db.fetchone(
+        "SELECT 1 FROM contest_access WHERE contest_id = %s AND user_id = %s LIMIT 1",
+        (int(contest["id"]), int(user["id"])),
+    )
+    return row is not None
+
+
+def can_enter_contest(
+    db: Database, contest: Dict[str, Any], user: Optional[dict]
+) -> bool:
+    """True when user passes both contest eligibility AND contest password check."""
+    return can_access_contest(db, contest, user) and has_verified_contest_password(
+        db, contest, user
+    )
+
+
+def ensure_contest_password_verified(
+    db: Database, contest: Dict[str, Any], user: Optional[dict]
+) -> None:
+    """Raise 401/403 if the contest requires a password that the student hasn't unlocked yet."""
+    if has_verified_contest_password(db, contest, user):
+        return
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Kỳ thi này yêu cầu mật khẩu. Vui lòng đăng nhập để tham gia.",
+        )
+    raise HTTPException(
+        status_code=403,
+        detail="Vui lòng nhập mật khẩu kỳ thi để truy cập.",
+    )
+
+
 def ensure_contest_access(db: Database, contest: Dict[str, Any], user: Optional[dict]) -> None:
     """Raise a clear HTTP error if `user` cannot access `contest`."""
     if is_staff(user):

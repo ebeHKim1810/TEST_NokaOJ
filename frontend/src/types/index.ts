@@ -168,8 +168,30 @@ export interface ContestItem {
   is_hidden?: boolean;
   block_old_code?: boolean;
   is_restricted?: boolean;
+  has_password?: boolean;
+  password_verified?: boolean;
+  requires_password?: boolean;
+  password?: string | null;
   penalty_minutes: number;
   freeze_before_end_minutes: number;
+}
+
+export interface StorageMetric {
+  provider: string;
+  bucket?: string;
+  used_bytes: number;
+  limit_bytes: number;
+  remaining_bytes: number;
+  percent_used: number;
+  total_objects?: number;
+  error?: string | null;
+}
+
+export interface AdminStorageStats {
+  database: StorageMetric;
+  r2: StorageMetric;
+  cached_at: string;
+  cache_ttl_seconds: number;
 }
 
 export interface ClassroomItem {

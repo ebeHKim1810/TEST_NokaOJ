@@ -135,6 +135,11 @@ class TestcaseSaveAllRequest(BaseModel):
     items: List[TestcaseBatchSaveItem]
 
 
+class TestcaseBulkDeleteRequest(BaseModel):
+    testcase_ids: List[int] = Field(default_factory=list)
+    delete_all: bool = False
+
+
 # --- Advanced Testcase Generator ---
 class GenerateTestcasesRequest(BaseModel):
     problem_id: int
@@ -196,6 +201,7 @@ class ContestCreateRequest(BaseModel):
     freeze_before_end_minutes: int = Field(0, ge=0, le=300)
     is_scoreboard_enabled: bool = True
     block_old_code: bool = True
+    password: Optional[str] = Field(None, max_length=100)
     problems: List[ContestProblemInput] = Field(default_factory=list)
     allowed_user_ids: List[int] = Field(default_factory=list)
     allowed_classroom_ids: List[int] = Field(default_factory=list)
@@ -210,7 +216,12 @@ class ContestUpdateRequest(BaseModel):
     freeze_before_end_minutes: Optional[int] = Field(None, ge=0, le=300)
     is_hidden: Optional[bool] = None
     block_old_code: Optional[bool] = None
+    password: Optional[str] = Field(None, max_length=100)
     problems: Optional[List[ContestProblemInput]] = None
+
+
+class ContestJoinRequest(BaseModel):
+    password: str = Field("", max_length=100)
 
 
 class ContestAddUsersRequest(BaseModel):

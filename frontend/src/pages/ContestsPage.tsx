@@ -4,6 +4,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   Pencil,
   Plus,
@@ -12,11 +13,13 @@ import {
   Trash2,
   Trophy,
   Unlock,
+  X,
 } from 'lucide-react';
 import { api, clearApiCache } from '../services/api';
 import { useApp } from '../stores/AppContext';
 import { ContestItem } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PasswordInput } from '../components/PasswordInput';
 import { ContestProblemPicker, PickedProblem } from '../components/ContestProblemPicker';
 import { ContestAccessPanel } from '../components/ContestAccessPanel';
 import {
@@ -60,7 +63,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 export const ContestsPage: React.FC = () => {
-  const { isStaff, toast } = useApp();
+  const { user, isStaff, toast } = useApp();
+  const navigate = useNavigate();
   const [items, setItems] = useState<ContestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -72,6 +76,7 @@ export const ContestsPage: React.FC = () => {
     penalty_minutes: 20,
     freeze_before_end_minutes: 0,
     block_old_code: true,
+    password: '',
   });
   const [pickedProblems, setPickedProblems] = useState<PickedProblem[]>([]);
   const [initialAccess, setInitialAccess] = useState<InitialContestAccess>({
@@ -81,6 +86,10 @@ export const ContestsPage: React.FC = () => {
   });
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ContestItem | null>(null);
+  const [passwordModalContest, setPasswordModalContest] = useState<ContestItem | null>(null);
+  const [modalPassword, setModalPassword] = useState('');
+  const [modalPasswordError, setModalPasswordError] = useState('');
+  const [joiningModal, setJoiningModal] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -135,6 +144,7 @@ export const ContestsPage: React.FC = () => {
         penalty_minutes: toInt(form.penalty_minutes, 0, 120, 20),
         freeze_before_end_minutes: toInt(form.freeze_before_end_minutes, 0, 300, 0),
         block_old_code: form.block_old_code,
+        password: form.password.trim() || null,
         problems: probs,
         allowed_user_ids: initialAccess.mode === 'restricted' ? initialAccess.users.map((u) => u.id) : [],
         allowed_classroom_ids:
@@ -142,6 +152,7 @@ export const ContestsPage: React.FC = () => {
       });
       toast('Đã tạo kỳ thi mới.', 'success');
       setShowCreate(false);
+      setForm((prev) => ({ ...prev, title: '', description: '', password: '' }));
       setPickedProblems([]);
       setInitialAccess({ mode: 'public', classrooms: [], users: [] });
       load();
@@ -181,6 +192,39 @@ export const ContestsPage: React.FC = () => {
     }
   };
 
+  const openContestEntry = (e: React.MouseEvent, c: ContestItem) => {
+    if (!isStaff && c.has_password && !c.password_verified) {
+      e.preventDefault();
+      setPasswordModalContest(c);
+      setModalPassword('');
+      setModalPasswordError('');
+    }
+  };
+
+  const handleJoinContestFromModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordModalContest) return;
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    setModalPasswordError('');
+    setJoiningModal(true);
+    try {
+      await api.joinContest(passwordModalContest.id, modalPassword);
+      clearApiCache('/contests');
+      toast('Xác thực mật khẩu kỳ thi thành công.', 'success');
+      const targetId = passwordModalContest.id;
+      setPasswordModalContest(null);
+      setModalPassword('');
+      navigate(`/contests/${targetId}`);
+    } catch (err: any) {
+      setModalPasswordError(err.message || 'Mật khẩu kỳ thi không chính xác');
+    } finally {
+      setJoiningModal(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -215,6 +259,18 @@ export const ContestsPage: React.FC = () => {
               <label className="block text-xs font-medium text-zinc-500 mb-1">Đóng băng BXH (phút cuối)</label>
               <input type="number" min={0} max={300} value={form.freeze_before_end_minutes} onChange={(e) => setForm({ ...form, freeze_before_end_minutes: Number(e.target.value) })} className="noka-input" />
             </div>
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-zinc-500 mb-1">
+              Mật khẩu kỳ thi (Để trống nếu mở tự do)
+            </label>
+            <PasswordInput
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="Nhập mật khẩu nếu muốn yêu cầu thí sinh xác thực trước khi vào thi..."
+              autoComplete="new-password"
+              maxLength={100}
+            />
           </div>
           <div className="md:col-span-2">
             <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
@@ -263,9 +319,30 @@ export const ContestsPage: React.FC = () => {
                 <tr key={c.id} className={c.is_hidden ? 'opacity-65' : ''}>
                   <td className="font-medium">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Link to={`/contests/${c.id}`} className="hover:text-[#2A5C99] dark:hover:text-[#89B4E8]">
+                      <Link
+                        to={`/contests/${c.id}`}
+                        onClick={(e) => openContestEntry(e, c)}
+                        className="hover:text-[#2A5C99] dark:hover:text-[#89B4E8]"
+                      >
                         {c.title}
                       </Link>
+                      {c.has_password && (
+                        <span
+                          title={
+                            isStaff || c.password_verified
+                              ? 'Kỳ thi có mật khẩu (đã mở khóa)'
+                              : 'Kỳ thi yêu cầu nhập mật khẩu để tham gia'
+                          }
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-normal ${
+                            !isStaff && c.password_verified
+                              ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          <Lock className="h-3 w-3" />
+                          {!isStaff && c.password_verified ? 'Đã mở khóa' : 'Có mật khẩu'}
+                        </span>
+                      )}
                       {c.is_hidden && (
                         <span className="rounded bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[11px] font-normal text-zinc-600 dark:text-zinc-300">
                           Đang ẩn
@@ -317,7 +394,11 @@ export const ContestsPage: React.FC = () => {
                           </button>
                         </>
                       )}
-                      <Link to={`/contests/${c.id}`} className="text-xs font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
+                      <Link
+                        to={`/contests/${c.id}`}
+                        onClick={(e) => openContestEntry(e, c)}
+                        className="text-xs font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline"
+                      >
                         Chi tiết
                       </Link>
                     </div>
@@ -338,6 +419,90 @@ export const ContestsPage: React.FC = () => {
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      {passwordModalContest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="w-full max-w-md rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] p-5 shadow-lg space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 shrink-0">
+                  <KeyRound className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                    Nhập mật khẩu kỳ thi
+                  </h2>
+                  <p className="text-xs text-zinc-500">{passwordModalContest.title}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={joiningModal}
+                onClick={() => setPasswordModalContest(null)}
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!user ? (
+              <div className="space-y-3 text-center py-2">
+                <p className="text-xs text-zinc-500">
+                  Vui lòng đăng nhập tài khoản học sinh để nhập mật khẩu và tham gia kỳ thi này.
+                </p>
+                <div className="flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPasswordModalContest(null)}
+                    className="noka-btn-secondary text-xs"
+                  >
+                    Đóng
+                  </button>
+                  <Link to="/login" className="noka-btn-primary text-xs">
+                    Đăng nhập
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleJoinContestFromModal} className="space-y-3.5">
+                {modalPasswordError && (
+                  <div className="rounded border border-[#E59CB4] bg-[#FDF0F4] dark:bg-[#E59CB4]/10 px-3 py-2 text-xs text-[#9B3558] dark:text-[#F1B4C8]">
+                    {modalPasswordError}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                    Mật khẩu tham gia
+                  </label>
+                  <PasswordInput
+                    required
+                    autoFocus
+                    value={modalPassword}
+                    onChange={(e) => setModalPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu do giáo viên cung cấp"
+                  />
+                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                    Bạn chỉ cần nhập mật khẩu một lần duy nhất cho kỳ thi này.
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={joiningModal}
+                    onClick={() => setPasswordModalContest(null)}
+                    className="noka-btn-secondary text-xs"
+                  >
+                    Hủy
+                  </button>
+                  <button type="submit" disabled={joiningModal} className="noka-btn-primary text-xs">
+                    {joiningModal ? 'Đang xác thực...' : 'Vào kỳ thi'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -361,8 +526,12 @@ export const ContestDetailPage: React.FC = () => {
     penalty_minutes: 20,
     freeze_before_end_minutes: 0,
     block_old_code: true,
+    password: '',
   });
   const [editProblems, setEditProblems] = useState<PickedProblem[]>([]);
+  const [joinPassword, setJoinPassword] = useState('');
+  const [joinPasswordError, setJoinPasswordError] = useState('');
+  const [joiningPassword, setJoiningPassword] = useState(false);
 
   const initialTab = searchParams.get('tab');
   const [tab, setTab] = useState<'problems' | 'scoreboard' | 'access'>(
@@ -384,12 +553,36 @@ export const ContestDetailPage: React.FC = () => {
     setLoadError(null);
     api
       .getContest(id)
-      .then(setContest)
+      .then((c) => {
+        setContest(c);
+        if (!c?.requires_password) {
+          loadScoreboard();
+        } else {
+          setBoard(null);
+        }
+      })
       .catch((e) => {
         setContest(null);
         setLoadError(e.message || 'Không thể tải kỳ thi.');
       });
-    loadScoreboard();
+  };
+
+  const handleJoinWithPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id) return;
+    setJoinPasswordError('');
+    setJoiningPassword(true);
+    try {
+      await api.joinContest(id, joinPassword);
+      clearApiCache('/contests');
+      setJoinPassword('');
+      toast('Xác thực mật khẩu kỳ thi thành công.', 'success');
+      load();
+    } catch (err: any) {
+      setJoinPasswordError(err.message || 'Mật khẩu kỳ thi không chính xác');
+    } finally {
+      setJoiningPassword(false);
+    }
   };
 
   useEffect(() => {
@@ -461,6 +654,7 @@ export const ContestDetailPage: React.FC = () => {
       penalty_minutes: Number(contest.penalty_minutes ?? 20),
       freeze_before_end_minutes: Number(contest.freeze_before_end_minutes ?? 0),
       block_old_code: Boolean(contest.block_old_code),
+      password: contest.password || '',
     });
     setEditProblems(
       (contest.problems || []).map((p: any) => ({
@@ -508,6 +702,7 @@ export const ContestDetailPage: React.FC = () => {
         penalty_minutes: toInt(editForm.penalty_minutes, 0, 120, 20),
         freeze_before_end_minutes: toInt(editForm.freeze_before_end_minutes, 0, 300, 0),
         block_old_code: editForm.block_old_code,
+        password: editForm.password.trim() || null,
         problems: editProblems.map((p, idx) => ({
           problem_id: p.id,
           label: String.fromCharCode(65 + idx),
@@ -579,6 +774,11 @@ export const ContestDetailPage: React.FC = () => {
                 Khóa xem code cũ
               </span>
             )}
+            {contest.has_password && (
+              <span className="inline-flex items-center gap-1 rounded bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                <Lock className="h-3 w-3" /> Có mật khẩu
+              </span>
+            )}
           </div>
           <h1 className="mt-1 text-xl font-semibold">{contest.title}</h1>
           <p className="mt-1 font-mono text-xs text-zinc-500">
@@ -626,7 +826,7 @@ export const ContestDetailPage: React.FC = () => {
               </button>
             </>
           )}
-          {user && !contest.is_registered && (
+          {user && !contest.is_registered && !contest.requires_password && (
             <button onClick={handleRegister} className="noka-btn-primary">
               Đăng ký tham gia
             </button>
@@ -695,6 +895,18 @@ export const ContestDetailPage: React.FC = () => {
             </div>
           </div>
           <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-zinc-500 mb-1">
+              Mật khẩu kỳ thi (Để trống nếu mở tự do)
+            </label>
+            <PasswordInput
+              value={editForm.password}
+              onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
+              placeholder="Để trống để tắt mật khẩu kỳ thi..."
+              autoComplete="new-password"
+              maxLength={100}
+            />
+          </div>
+          <div className="md:col-span-2">
             <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
               <input
                 type="checkbox"
@@ -722,6 +934,63 @@ export const ContestDetailPage: React.FC = () => {
         </form>
       )}
 
+      {contest.requires_password ? (
+        <div className="mx-auto max-w-md py-6">
+          <div className="noka-section p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 shrink-0">
+                <KeyRound className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  Kỳ thi yêu cầu mật khẩu
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Vui lòng nhập mật khẩu kỳ thi để xem danh sách bài tập và nộp bài.
+                </p>
+              </div>
+            </div>
+
+            {!user ? (
+              <div className="space-y-3 pt-1">
+                <p className="text-xs text-zinc-500">
+                  Bạn cần đăng nhập tài khoản học sinh trước khi xác thực mật khẩu kỳ thi.
+                </p>
+                <Link to="/login" className="noka-btn-primary w-full justify-center text-xs">
+                  Đăng nhập để tham gia
+                </Link>
+              </div>
+            ) : (
+              <form onSubmit={handleJoinWithPassword} className="space-y-3.5">
+                {joinPasswordError && (
+                  <div className="rounded border border-[#E59CB4] bg-[#FDF0F4] dark:bg-[#E59CB4]/10 px-3 py-2 text-xs text-[#9B3558] dark:text-[#F1B4C8]">
+                    {joinPasswordError}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                    Mật khẩu kỳ thi
+                  </label>
+                  <PasswordInput
+                    required
+                    autoFocus
+                    value={joinPassword}
+                    onChange={(e) => setJoinPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu do giáo viên cung cấp"
+                  />
+                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                    Hệ thống sẽ ghi nhớ sau khi xác thực thành công — bạn không cần nhập lại khi chuyển bài hoặc tải lại trang.
+                  </p>
+                </div>
+                <button type="submit" disabled={joiningPassword} className="noka-btn-primary w-full justify-center">
+                  {joiningPassword ? 'Đang xác thực...' : 'Xác nhận & Vào kỳ thi'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
       {contest.status === 'UPCOMING' && (
         <ContestCountdown
           startTime={contest.start_time}
@@ -960,6 +1229,8 @@ export const ContestDetailPage: React.FC = () => {
           </table>
           </div>
         </div>
+      )}
+      </>
       )}
 
       <ConfirmDialog

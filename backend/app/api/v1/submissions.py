@@ -6,7 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from backend.app.core.audit import record_audit_log
 from backend.app.core.cache import app_cache, invalidate_submission_caches
-from backend.app.core.contest_access import ensure_contest_access, get_active_code_blocking_contests
+from backend.app.core.contest_access import (
+    ensure_contest_access,
+    ensure_contest_password_verified,
+    get_active_code_blocking_contests,
+)
 from backend.app.core.database import Database, get_db
 from backend.app.core.problem_access import ensure_problem_access
 from backend.app.core.queue import enqueue_submission_job, judge_execution_slot
@@ -113,6 +117,7 @@ def create_submission(
         if not contest:
             raise HTTPException(status_code=404, detail="Contest not found.")
         ensure_contest_access(db, contest, current_user)
+        ensure_contest_password_verified(db, contest, current_user)
         now = datetime.now(timezone.utc)
         if not is_staff(current_user):
             if now < _parse_iso(contest["start_time"]):

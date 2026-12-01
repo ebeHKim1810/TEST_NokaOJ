@@ -201,6 +201,13 @@ CREATE TABLE IF NOT EXISTS contest_classrooms (
     PRIMARY KEY (contest_id, classroom_id)
 );
 
+CREATE TABLE IF NOT EXISTS contest_access (
+    contest_id INTEGER NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    verified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (contest_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS submissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -471,6 +478,8 @@ class Database:
                     conn.execute("ALTER TABLE contests ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT 0")
                 if "block_old_code" not in cols:
                     conn.execute("ALTER TABLE contests ADD COLUMN block_old_code BOOLEAN NOT NULL DEFAULT 1")
+                if "password" not in cols:
+                    conn.execute("ALTER TABLE contests ADD COLUMN password VARCHAR(100) NULL")
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> Optional[Dict[str, Any]]:
         q = self._adapt_query(sql)

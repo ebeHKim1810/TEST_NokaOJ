@@ -19,6 +19,10 @@ class BaseStorage(ABC):
     def delete(self, key: str) -> None:
         raise NotImplementedError
 
+    @abstractmethod
+    def get_usage_stats(self) -> dict:
+        raise NotImplementedError
+
     def put_text(self, key: str, text: str) -> str:
         return self.put_bytes(key, text.encode("utf-8"))
 
@@ -56,6 +60,24 @@ class LocalFileStorage(BaseStorage):
         path = self._safe_path(key)
         if os.path.exists(path):
             os.remove(path)
+
+    def get_usage_stats(self) -> dict:
+        used_bytes = 0
+        total_objects = 0
+        for root, _, files in os.walk(self.base_dir):
+            for fname in files:
+                fpath = os.path.join(root, fname)
+                try:
+                    used_bytes += os.path.getsize(fpath)
+                    total_objects += 1
+                except OSError:
+                    continue
+        return {
+            "used_bytes": used_bytes,
+            "total_objects": total_objects,
+            "backend": "local",
+            "bucket": "",
+        }
 
 
 class S3Storage(BaseStorage):
@@ -144,6 +166,21 @@ class S3Storage(BaseStorage):
             if code in ("NoSuchKey", "404", "NotFound") or status == 404:
                 return
             raise
+
+    def get_usage_stats(self) -> dict:
+        paginator = self.client.get_paginator("list_objects_v2")
+        used_bytes = 0
+        total_objects = 0
+        for page in paginator.paginate(Bucket=self.bucket):
+            for obj in page.get("Contents") or []:
+                used_bytes += int(obj.get("Size") or 0)
+                total_objects += 1
+        return {
+            "used_bytes": used_bytes,
+            "total_objects": total_objects,
+            "backend": "r2",
+            "bucket": self.bucket,
+        }
 
 
 _storage_instance: Optional[BaseStorage] = None

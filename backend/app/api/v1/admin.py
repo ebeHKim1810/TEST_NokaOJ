@@ -1,4 +1,7 @@
 """Admin & System Configuration API (/api/v1/admin)."""
+import os
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Request
 
 from backend.app.api.v1.users import _list_users_impl, _update_user_impl
@@ -7,6 +10,7 @@ from backend.app.core.cache import app_cache, invalidate_settings_caches
 from backend.app.core.config import get_settings
 from backend.app.core.database import Database, get_db
 from backend.app.core.security import get_client_ip, require_roles
+from backend.app.core.storage import BaseStorage, get_storage
 from backend.app.schemas.schemas import SystemSettingsUpdateRequest, UserUpdateRequest
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -55,6 +59,91 @@ def get_system_stats(
         }
 
     return app_cache.get_or_set("admin_stats:global", _load, ttl_seconds=30.0)
+
+
+@router.get("/storage-stats")
+def get_storage_stats(
+    refresh: bool = False,
+    current_user: dict = Depends(require_roles("admin")),
+    db: Database = Depends(get_db),
+    storage: BaseStorage = Depends(get_storage),
+):
+    """
+    Measures real-time storage usage for Neon PostgreSQL (pg_database_size) and
+    Cloudflare R2 (list_objects_v2 paginator). Cached in-memory for 60 seconds
+    unless ?refresh=true is explicitly passed.
+    """
+    cache_key = "admin_storage_stats:global"
+    if not refresh:
+        cached = app_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+    def _safe_limit_mb(env_name: str, default_mb: int) -> int:
+        try:
+            return max(1, int(os.getenv(env_name, str(default_mb))))
+        except ValueError:
+            return default_mb
+
+    db_limit_bytes = _safe_limit_mb("DB_STORAGE_LIMIT_MB", 1024) * 1024 * 1024
+    r2_limit_bytes = _safe_limit_mb("R2_STORAGE_LIMIT_MB", 10240) * 1024 * 1024
+
+    db_used_bytes = 0
+    db_error = None
+    try:
+        if db.is_postgres:
+            row = db.fetchone("SELECT pg_database_size(current_database()) AS used_bytes")
+            db_used_bytes = int(row["used_bytes"] or 0) if row else 0
+        else:
+            sqlite_path = getattr(db, "_sqlite_path", "")
+            if sqlite_path and os.path.exists(sqlite_path):
+                db_used_bytes = int(os.path.getsize(sqlite_path))
+    except Exception as exc:
+        db_error = str(exc)
+
+    r2_used_bytes = 0
+    r2_total_objects = 0
+    r2_bucket = get_settings().s3_bucket_name or ""
+    r2_error = None
+    try:
+        usage = storage.get_usage_stats()
+        r2_used_bytes = int(usage.get("used_bytes") or 0)
+        r2_total_objects = int(usage.get("total_objects") or 0)
+        if usage.get("bucket"):
+            r2_bucket = str(usage["bucket"])
+    except Exception as exc:
+        r2_error = str(exc)
+
+    db_remaining_bytes = max(0, db_limit_bytes - db_used_bytes)
+    db_percent_used = round(min(100.0, (db_used_bytes / db_limit_bytes) * 100.0), 2) if db_limit_bytes > 0 else 0.0
+
+    r2_remaining_bytes = max(0, r2_limit_bytes - r2_used_bytes)
+    r2_percent_used = round(min(100.0, (r2_used_bytes / r2_limit_bytes) * 100.0), 2) if r2_limit_bytes > 0 else 0.0
+
+    result = {
+        "database": {
+            "provider": "Neon PostgreSQL" if db.is_postgres else "SQLite (Local)",
+            "used_bytes": db_used_bytes,
+            "limit_bytes": db_limit_bytes,
+            "remaining_bytes": db_remaining_bytes,
+            "percent_used": db_percent_used,
+            "error": db_error,
+        },
+        "r2": {
+            "provider": "Cloudflare R2" if get_settings().storage_backend.lower() == "s3" else "Local Storage",
+            "bucket": r2_bucket,
+            "used_bytes": r2_used_bytes,
+            "limit_bytes": r2_limit_bytes,
+            "remaining_bytes": r2_remaining_bytes,
+            "percent_used": r2_percent_used,
+            "total_objects": r2_total_objects,
+            "error": r2_error,
+        },
+        "cached_at": datetime.now(timezone.utc).isoformat(),
+        "cache_ttl_seconds": 60,
+    }
+    app_cache.set(cache_key, result, ttl_seconds=60.0)
+    return result
 
 
 @router.get("/settings")

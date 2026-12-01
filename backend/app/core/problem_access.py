@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
-from backend.app.core.contest_access import can_access_contest
+from backend.app.core.contest_access import can_enter_contest
 from backend.app.core.database import Database
 from backend.app.core.security import is_staff
 
@@ -128,7 +128,7 @@ def _can_access_problem_via_contest(
         )
 
     for c in c_rows:
-        if not can_access_contest(db, c, user):
+        if not can_enter_contest(db, c, user):
             continue
         try:
             st_dt = _parse_dt_utc(c["start_time"])

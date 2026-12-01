@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Database,
+  HardDrive,
   KeyRound,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Trash2,
@@ -16,7 +19,7 @@ import { useApp } from '../stores/AppContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EditUserModal } from '../components/EditUserModal';
 import { PasswordInput } from '../components/PasswordInput';
-import { Role, User } from '../types';
+import { AdminStorageStats, Role, User } from '../types';
 
 type AdminTab = 'overview' | 'users' | 'settings' | 'audit';
 
@@ -49,6 +52,29 @@ function formatCreatedAt(value?: string): string {
   });
 }
 
+function formatStorageSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 0.01) return `${mb.toFixed(2)} MB`;
+  const kb = bytes / 1024;
+  if (kb >= 0.01) return `${kb.toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function getStorageBarColor(percent: number): string {
+  if (percent > 80) return 'bg-rose-500 dark:bg-rose-400';
+  if (percent >= 60) return 'bg-amber-500 dark:bg-amber-400';
+  return 'bg-emerald-500 dark:bg-emerald-400';
+}
+
+function getStorageBadgeColor(percent: number): string {
+  if (percent > 80) return 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300';
+  if (percent >= 60) return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
+  return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+}
+
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   initialTab = 'overview',
 }) => {
@@ -66,6 +92,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [stats, setStats] = useState<any>(null);
+  const [storageStats, setStorageStats] = useState<AdminStorageStats | null>(null);
+  const [loadingStorage, setLoadingStorage] = useState(false);
+  const [refreshingStorage, setRefreshingStorage] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState('');
@@ -98,9 +127,35 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   }, [initialTab, location.pathname, location.state]);
 
+  const loadStorageStats = useCallback(
+    async (forceRefresh = false) => {
+      if (!isAdmin) return;
+      if (forceRefresh) setRefreshingStorage(true);
+      else setLoadingStorage(true);
+      try {
+        const res: AdminStorageStats = await api.getAdminStorageStats(forceRefresh);
+        setStorageStats(res);
+        if (forceRefresh) {
+          toast('Đã làm mới số liệu dung lượng lưu trữ.', 'success');
+        }
+      } catch (err: any) {
+        if (forceRefresh) {
+          toast(err?.message || 'Không thể tải số liệu dung lượng lưu trữ.', 'error');
+        }
+      } finally {
+        setLoadingStorage(false);
+        setRefreshingStorage(false);
+      }
+    },
+    [isAdmin, toast]
+  );
+
   const load = useCallback(() => {
     if (!isStaff) return;
     api.getAdminStats().then(setStats).catch(() => {});
+    if (isAdmin) {
+      loadStorageStats(false);
+    }
     setLoadingUsers(true);
     setUsersError('');
     const fetchUsers = isAdmin
@@ -301,20 +356,187 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         ))}
       </div>
 
-      {tab === 'overview' && stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {[
-            { label: 'Người dùng', value: stats.users_count },
-            { label: 'Bài tập', value: stats.problems_count },
-            { label: 'Bài nộp', value: stats.submissions_count },
-            { label: 'Kỳ thi', value: stats.contests_count },
-            { label: 'Lớp học', value: stats.classrooms_count },
-          ].map((m) => (
-            <div key={m.label} className="noka-section p-4">
-              <div className="text-xs text-zinc-500">{m.label}</div>
-              <div className="mt-1 font-mono text-2xl font-semibold">{m.value}</div>
+      {tab === 'overview' && (
+        <div className="space-y-4">
+          {isAdmin && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                  Thống kê dung lượng lưu trữ thực tế
+                </h2>
+                <button
+                  type="button"
+                  disabled={loadingStorage || refreshingStorage}
+                  onClick={() => loadStorageStats(true)}
+                  className="noka-btn-secondary text-xs py-1"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshingStorage ? 'animate-spin' : ''}`} />
+                  {refreshingStorage ? 'Đang đo...' : 'Làm mới số liệu'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {/* Card 1: Neon PostgreSQL */}
+                <div className="noka-section p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[#EBF3FC] dark:bg-[#89B4E8]/15 text-[#2A5C99] dark:text-[#89B4E8] shrink-0">
+                        <Database className="h-4.5 w-4.5" />
+                      </span>
+                      <div>
+                        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                          Bộ nhớ Database (Neon PostgreSQL)
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          Tổng hạn mức: {storageStats ? formatStorageSize(storageStats.database.limit_bytes) : '1.00 GB'}
+                        </div>
+                      </div>
+                    </div>
+                    {storageStats && (
+                      <span
+                        className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${getStorageBadgeColor(
+                          storageStats.database.percent_used
+                        )}`}
+                      >
+                        {storageStats.database.percent_used.toFixed(2)}%
+                      </span>
+                    )}
+                  </div>
+
+                  {loadingStorage && !storageStats ? (
+                    <div className="py-3 text-xs text-zinc-500">Đang đo dung lượng Neon PostgreSQL...</div>
+                  ) : storageStats?.database.error ? (
+                    <div className="rounded border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-xs text-rose-700 dark:text-rose-300">
+                      Không thể đo dung lượng DB: {storageStats.database.error}
+                    </div>
+                  ) : storageStats ? (
+                    <>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${getStorageBarColor(
+                            storageStats.database.percent_used
+                          )}`}
+                          style={{ width: `${Math.min(100, Math.max(storageStats.database.used_bytes > 0 ? 1.5 : 0, storageStats.database.percent_used))}%` }}
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div>
+                          <div className="text-[11px] text-zinc-500">Đã dùng</div>
+                          <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                            {formatStorageSize(storageStats.database.used_bytes)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-zinc-500">Còn lại</div>
+                          <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                            {formatStorageSize(storageStats.database.remaining_bytes)}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[11px] text-zinc-500">Hạn mức</div>
+                          <div className="font-mono font-semibold text-zinc-700 dark:text-zinc-300">
+                            {formatStorageSize(storageStats.database.limit_bytes)}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+
+                {/* Card 2: Cloudflare R2 */}
+                <div className="noka-section p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 shrink-0">
+                        <HardDrive className="h-4.5 w-4.5" />
+                      </span>
+                      <div>
+                        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                          Kho lưu trữ File & Testcase (Cloudflare R2)
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          Tổng hạn mức: {storageStats ? formatStorageSize(storageStats.r2.limit_bytes) : '10.00 GB'}
+                          {storageStats?.r2.total_objects !== undefined && (
+                            <>
+                              {' '}·{' '}
+                              <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">
+                                {storageStats.r2.total_objects.toLocaleString()} file
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {storageStats && (
+                      <span
+                        className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${getStorageBadgeColor(
+                          storageStats.r2.percent_used
+                        )}`}
+                      >
+                        {storageStats.r2.percent_used.toFixed(2)}%
+                      </span>
+                    )}
+                  </div>
+
+                  {loadingStorage && !storageStats ? (
+                    <div className="py-3 text-xs text-zinc-500">Đang quét bucket Cloudflare R2...</div>
+                  ) : storageStats?.r2.error ? (
+                    <div className="rounded border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-xs text-rose-700 dark:text-rose-300">
+                      Không thể đo dung lượng R2: {storageStats.r2.error}
+                    </div>
+                  ) : storageStats ? (
+                    <>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${getStorageBarColor(
+                            storageStats.r2.percent_used
+                          )}`}
+                          style={{ width: `${Math.min(100, Math.max(storageStats.r2.used_bytes > 0 ? 1.5 : 0, storageStats.r2.percent_used))}%` }}
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div>
+                          <div className="text-[11px] text-zinc-500">Đã dùng</div>
+                          <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                            {formatStorageSize(storageStats.r2.used_bytes)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-zinc-500">Còn lại</div>
+                          <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                            {formatStorageSize(storageStats.r2.remaining_bytes)}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[11px] text-zinc-500">Tổng số file</div>
+                          <div className="font-mono font-semibold text-zinc-700 dark:text-zinc-300">
+                            {(storageStats.r2.total_objects ?? 0).toLocaleString()}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          ))}
+          )}
+
+          {stats && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                { label: 'Người dùng', value: stats.users_count },
+                { label: 'Bài tập', value: stats.problems_count },
+                { label: 'Bài nộp', value: stats.submissions_count },
+                { label: 'Kỳ thi', value: stats.contests_count },
+                { label: 'Lớp học', value: stats.classrooms_count },
+              ].map((m) => (
+                <div key={m.label} className="noka-section p-4">
+                  <div className="text-xs text-zinc-500">{m.label}</div>
+                  <div className="mt-1 font-mono text-2xl font-semibold">{m.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
