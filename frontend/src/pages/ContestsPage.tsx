@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Copy,
@@ -34,6 +34,11 @@ function toDateTimeLocal(input: Date | string): string {
   if (isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatClockTime(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 /** Copy text reliably on both HTTPS/localhost and plain-HTTP LAN addresses. */
@@ -516,6 +521,9 @@ export const ContestDetailPage: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [board, setBoard] = useState<any>(null);
   const [refreshingBoard, setRefreshingBoard] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
+  const sseRefreshTimerRef = useRef<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -538,15 +546,21 @@ export const ContestDetailPage: React.FC = () => {
     initialTab === 'scoreboard' ? 'scoreboard' : initialTab === 'access' ? 'access' : 'problems'
   );
 
-  const loadScoreboard = () => {
-    if (!id) return;
-    setRefreshingBoard(true);
-    api
-      .getScoreboard(id)
-      .then(setBoard)
-      .catch(() => {})
-      .finally(() => setRefreshingBoard(false));
-  };
+  const loadScoreboard = useCallback(
+    (forceFresh = false) => {
+      if (!id) return;
+      setRefreshingBoard(true);
+      api
+        .getStandings(id, forceFresh)
+        .then((data) => {
+          setBoard(data);
+          setLastUpdatedAt(new Date());
+        })
+        .catch(() => {})
+        .finally(() => setRefreshingBoard(false));
+    },
+    [id]
+  );
 
   const load = () => {
     if (!id) return;
@@ -556,7 +570,7 @@ export const ContestDetailPage: React.FC = () => {
       .then((c) => {
         setContest(c);
         if (!c?.requires_password) {
-          loadScoreboard();
+          loadScoreboard(false);
         } else {
           setBoard(null);
         }
@@ -589,11 +603,72 @@ export const ContestDetailPage: React.FC = () => {
     load();
   }, [id]);
 
+  // Zero-polling SSE subscription for real-time standings while viewing an active contest scoreboard
+  useEffect(() => {
+    if (
+      tab !== 'scoreboard' ||
+      !id ||
+      !contest ||
+      contest.requires_password ||
+      contest.status !== 'RUNNING'
+    ) {
+      setSseConnected(false);
+      return;
+    }
+
+    const streamUrl = api.getStandingsStreamUrl(id);
+    const es = new EventSource(streamUrl);
+
+    const scheduleStandingsRefresh = () => {
+      if (sseRefreshTimerRef.current !== null) {
+        window.clearTimeout(sseRefreshTimerRef.current);
+      }
+      sseRefreshTimerRef.current = window.setTimeout(() => {
+        sseRefreshTimerRef.current = null;
+        loadScoreboard(true);
+      }, 250);
+    };
+
+    es.onopen = () => {
+      setSseConnected(true);
+    };
+
+    es.onerror = () => {
+      setSseConnected(false);
+    };
+
+    const handleStandingsEvent = () => {
+      scheduleStandingsRefresh();
+    };
+
+    es.addEventListener('standings_updated', handleStandingsEvent);
+    es.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.data);
+        if (parsed?.event === 'standings_updated') {
+          scheduleStandingsRefresh();
+        }
+      } catch {
+        // Ignore non-JSON comments/keepalive payloads
+      }
+    };
+
+    return () => {
+      if (sseRefreshTimerRef.current !== null) {
+        window.clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = null;
+      }
+      es.removeEventListener('standings_updated', handleStandingsEvent);
+      es.close();
+      setSseConnected(false);
+    };
+  }, [tab, id, contest?.status, contest?.requires_password, loadScoreboard]);
+
   const switchTab = (next: 'problems' | 'scoreboard' | 'access') => {
     setTab(next);
     if (next === 'problems') setSearchParams({}, { replace: true });
     else setSearchParams({ tab: next }, { replace: true });
-    if (next === 'scoreboard') loadScoreboard();
+    if (next === 'scoreboard') loadScoreboard(true);
   };
 
   const handleRegister = async () => {
@@ -1036,14 +1111,30 @@ export const ContestDetailPage: React.FC = () => {
           )}
         </div>
         {tab === 'scoreboard' && (
-          <button
-            type="button"
-            onClick={loadScoreboard}
-            disabled={refreshingBoard}
-            className="noka-btn-secondary text-xs mb-1.5"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshingBoard ? 'animate-spin' : ''}`} /> Làm mới
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
+            {sseConnected && (
+              <span
+                title="Đang kết nối SSE — tự động cập nhật ngay khi có bài nộp mới"
+                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Trực tiếp
+              </span>
+            )}
+            {lastUpdatedAt && (
+              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                Cập nhật lúc {formatClockTime(lastUpdatedAt)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => loadScoreboard(true)}
+              disabled={refreshingBoard}
+              className="noka-btn-secondary text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshingBoard ? 'animate-spin' : ''}`} /> Làm mới
+            </button>
+          </div>
         )}
       </div>
 

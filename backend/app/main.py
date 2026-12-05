@@ -22,6 +22,20 @@ async def lifespan(app: FastAPI):
     cleanup_stale_exec_dirs()
 
 
+class _SSEAwareGZipMiddleware:
+    """Bypasses GZip buffering for SSE streams so events flush immediately across all Starlette versions."""
+
+    def __init__(self, app, minimum_size: int = 500) -> None:
+        self.app = app
+        self._gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and scope.get("path", "").rstrip("/").endswith("/standings/stream"):
+            await self.app(scope, receive, send)
+            return
+        await self._gzip(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
@@ -32,7 +46,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    app.add_middleware(GZipMiddleware, minimum_size=500)
+    app.add_middleware(_SSEAwareGZipMiddleware, minimum_size=500)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

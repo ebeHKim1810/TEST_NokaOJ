@@ -1,8 +1,10 @@
 """Contests & Scoreboard API (/api/v1/contests)."""
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 
 from backend.app.core.audit import record_audit_log
 from backend.app.core.cache import app_cache, invalidate_contest_caches
@@ -15,12 +17,15 @@ from backend.app.core.contest_access import (
     is_contest_restricted,
     is_user_allowed,
 )
+from backend.app.core.contest_events import contest_event_hub
 from backend.app.core.database import Database, get_db
 from backend.app.core.security import (
+    decode_access_token,
     get_client_ip,
     get_current_user,
     get_optional_user,
     is_staff,
+    load_user_by_id,
     require_roles,
 )
 from backend.app.schemas.schemas import (
@@ -674,7 +679,68 @@ def remove_contest_classroom(
     return _access_payload(db, contest_id)
 
 
+@router.get("/{contest_id}/standings/stream")
+async def stream_contest_standings(
+    contest_id: int,
+    request: Request,
+    token: Optional[str] = None,
+    current_user: Optional[dict] = Depends(get_optional_user),
+    db: Database = Depends(get_db),
+):
+    """
+    Server-Sent Events (SSE) endpoint backed purely by an in-memory RAM asyncio.Queue.
+    - Performs ONE access check on handshake, then ZERO database queries while idle.
+    - Emits `: keepalive` every 25s so proxies (Railway/Vercel) keep the stream open.
+    - Cleans up the listener queue immediately in `finally` on disconnect.
+    """
+    user = current_user
+    if user is None and token:
+        try:
+            payload = decode_access_token(token)
+            user = load_user_by_id(db, int(payload["sub"]))
+        except HTTPException:
+            user = None
+
+    c = _get_contest_or_404(db, contest_id)
+    ensure_contest_access(db, c, user)
+    ensure_contest_password_verified(db, c, user)
+    if not c["is_scoreboard_enabled"] and not is_staff(user):
+        raise HTTPException(status_code=403, detail="Scoreboard is disabled for this contest.")
+
+    sub, queue = contest_event_hub.subscribe(contest_id)
+
+    async def event_generator():
+        try:
+            # Flush initial SSE comment so EventSource marks the connection open immediately
+            yield ": connected\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    yield f"event: standings_updated\ndata: {payload}\n\n"
+                except asyncio.TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": keepalive\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            contest_event_hub.unsubscribe(contest_id, sub)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.get("/{contest_id}/scoreboard")
+@router.get("/{contest_id}/standings")
 def get_scoreboard(
     contest_id: int,
     current_user: Optional[dict] = Depends(get_optional_user),

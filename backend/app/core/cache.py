@@ -71,6 +71,10 @@ def invalidate_contest_caches() -> None:
     app_cache.invalidate_prefix("contests:", "scoreboard:", "admin_stats:")
 
 
+def invalidate_contest_scoreboard_cache(contest_id: int) -> None:
+    app_cache.invalidate_prefix(f"scoreboard:{int(contest_id)}:")
+
+
 def invalidate_submission_caches() -> None:
     app_cache.invalidate_prefix("problems:", "scoreboard:", "admin_stats:", "admin_storage_stats:")
 

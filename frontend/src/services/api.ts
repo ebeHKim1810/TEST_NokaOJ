@@ -328,8 +328,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ password }),
     }),
-  getScoreboard: (id: number | string) =>
-    request<any>(`/contests/${id}/scoreboard`, { cacheTtlMs: 10_000 }),
+  getScoreboard: (id: number | string, forceFresh = false) =>
+    request<any>(`/contests/${id}/scoreboard`, { cacheTtlMs: forceFresh ? 0 : 10_000 }),
+  getStandings: (id: number | string, forceFresh = false) =>
+    request<any>(`/contests/${id}/standings`, { cacheTtlMs: forceFresh ? 0 : 10_000 }),
+  getStandingsStreamUrl: (id: number | string) => {
+    const token = getStoredToken();
+    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+    return `${BRAND_CONFIG.apiBaseUrl}/contests/${id}/standings/stream${qs}`;
+  },
   getContestAccess: (id: number | string) => request<any>(`/contests/${id}/access`),
   addContestUsers: (id: number | string, payload: { user_ids?: number[]; usernames?: string[] }) =>
     request<any>(`/contests/${id}/access/users`, { method: 'POST', body: JSON.stringify(payload) }),

@@ -3,7 +3,12 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from backend.app.core.cache import app_cache, invalidate_submission_caches
+from backend.app.core.cache import (
+    app_cache,
+    invalidate_contest_scoreboard_cache,
+    invalidate_submission_caches,
+)
+from backend.app.core.contest_events import notify_contest_standings_updated
 from backend.app.core.database import Database
 from backend.app.core.storage import BaseStorage
 from judge.worker.worker import JudgeEngine, TestcaseInput
@@ -174,6 +179,9 @@ def process_submission_job(
             (datetime.now(timezone.utc).isoformat(), submission_id),
         )
         invalidate_submission_caches()
+        if sub.get("contest_id") is not None:
+            invalidate_contest_scoreboard_cache(int(sub["contest_id"]))
+            notify_contest_standings_updated(int(sub["contest_id"]))
         return
 
     tc_rows = db.fetchall(
@@ -277,3 +285,6 @@ def process_submission_job(
         judged_at_iso=judged_at_iso,
     )
     invalidate_submission_caches()
+    if sub.get("contest_id") is not None:
+        invalidate_contest_scoreboard_cache(int(sub["contest_id"]))
+        notify_contest_standings_updated(int(sub["contest_id"]))

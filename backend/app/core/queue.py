@@ -7,7 +7,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Iterator, Optional
 
+from backend.app.core.cache import invalidate_contest_scoreboard_cache, invalidate_submission_caches
 from backend.app.core.config import get_settings
+from backend.app.core.contest_events import notify_contest_standings_updated
 from backend.app.core.database import Database
 from backend.app.core.storage import BaseStorage
 
@@ -78,6 +80,13 @@ def _run_serialized_submission(
                     """,
                     (f"Internal Judge Error: {exc}", datetime.now(timezone.utc).isoformat(), submission_id),
                 )
+                invalidate_submission_caches()
+                sub_row = db.fetchone(
+                    "SELECT contest_id FROM submissions WHERE id = %s", (submission_id,)
+                )
+                if sub_row and sub_row.get("contest_id") is not None:
+                    invalidate_contest_scoreboard_cache(int(sub_row["contest_id"]))
+                    notify_contest_standings_updated(int(sub_row["contest_id"]))
             except Exception:
                 logger.exception("Failed marking submission #%s as IE.", submission_id)
 

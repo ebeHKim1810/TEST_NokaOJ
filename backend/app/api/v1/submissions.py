@@ -5,12 +5,17 @@ from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from backend.app.core.audit import record_audit_log
-from backend.app.core.cache import app_cache, invalidate_submission_caches
+from backend.app.core.cache import (
+    app_cache,
+    invalidate_contest_scoreboard_cache,
+    invalidate_submission_caches,
+)
 from backend.app.core.contest_access import (
     ensure_contest_access,
     ensure_contest_password_verified,
     get_active_code_blocking_contests,
 )
+from backend.app.core.contest_events import notify_contest_standings_updated
 from backend.app.core.database import Database, get_db
 from backend.app.core.problem_access import ensure_problem_access
 from backend.app.core.queue import enqueue_submission_job, judge_execution_slot
@@ -430,7 +435,7 @@ def delete_submission(
 ):
     """Permanently delete a single submission from Cloudflare R2 and PostgreSQL."""
     sub = db.fetchone(
-        "SELECT id, user_id, problem_id, source_storage_key FROM submissions WHERE id = %s",
+        "SELECT id, user_id, problem_id, contest_id, source_storage_key FROM submissions WHERE id = %s",
         (submission_id,),
     )
     if not sub:
@@ -450,6 +455,9 @@ def delete_submission(
         {"problem_id": sub["problem_id"], "owner_user_id": sub["user_id"]},
     )
     invalidate_submission_caches()
+    if sub.get("contest_id") is not None:
+        invalidate_contest_scoreboard_cache(int(sub["contest_id"]))
+        notify_contest_standings_updated(int(sub["contest_id"]))
     return {"deleted": True, "id": submission_id}
 
 
