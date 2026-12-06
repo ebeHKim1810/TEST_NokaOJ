@@ -21,10 +21,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 }) => {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] p-5 shadow-md">
-        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h3>
-        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{description}</p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
+      <div className="animate-scale-in w-full max-w-md rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#111114] p-5 shadow-2xl">
+        <h3 className="font-display text-base font-bold text-zinc-950 dark:text-stone-100">{title}</h3>
+        <p className="mt-2 text-sm text-stone-600 dark:text-zinc-400 leading-relaxed">{description}</p>
         <div className="mt-5 flex justify-end gap-2">
           <button onClick={onCancel} className="noka-btn-secondary">
             Hủy

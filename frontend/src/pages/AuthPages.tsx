@@ -30,13 +30,13 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-sm py-12">
-      <div className="noka-section p-6 space-y-5">
+      <div className="noka-section p-6 sm:p-7 space-y-5">
         <div>
-          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Đăng nhập {siteName}</h1>
-          <p className="mt-1 text-xs text-zinc-500">Nhập tên đăng nhập hoặc email của bạn.</p>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">Đăng nhập {siteName}</h1>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Nhập tên đăng nhập hoặc email của bạn.</p>
         </div>
         {error && (
-          <div className="rounded border border-[#E59CB4] bg-[#FDF0F4] dark:bg-[#E59CB4]/10 px-3 py-2 text-xs text-[#9B3558] dark:text-[#F1B4C8]">
+          <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
             {error}
           </div>
         )}
@@ -72,9 +72,9 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
         {allowRegistration && (
-          <p className="text-center text-xs text-zinc-500">
+          <p className="text-center text-xs text-stone-500 dark:text-zinc-400">
             Chưa có tài khoản?{' '}
-            <Link to="/register" className="text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
+            <Link to="/register" className="font-semibold text-orange-600 dark:text-orange-400 hover:underline">
               Đăng ký
             </Link>
           </p>
@@ -145,13 +145,13 @@ export const RegisterPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-sm py-10">
-      <div className="noka-section p-6 space-y-5">
+      <div className="noka-section p-6 sm:p-7 space-y-5">
         <div>
-          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Đăng ký tài khoản {siteName}</h1>
-          <p className="mt-1 text-xs text-zinc-500">Tạo tài khoản học sinh để bắt đầu làm bài.</p>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">Đăng ký tài khoản {siteName}</h1>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tạo tài khoản học sinh để bắt đầu làm bài.</p>
         </div>
         {error && (
-          <div className="rounded border border-[#E59CB4] bg-[#FDF0F4] dark:bg-[#E59CB4]/10 px-3 py-2 text-xs text-[#9B3558] dark:text-[#F1B4C8]">
+          <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
             {error}
           </div>
         )}
@@ -215,9 +215,9 @@ export const RegisterPage: React.FC = () => {
             {submitting ? 'Đang tạo...' : 'Tạo tài khoản'}
           </button>
         </form>
-        <p className="text-center text-xs text-zinc-500">
+        <p className="text-center text-xs text-stone-500 dark:text-zinc-400">
           Đã có tài khoản?{' '}
-          <Link to="/login" className="text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
+          <Link to="/login" className="font-semibold text-orange-600 dark:text-orange-400 hover:underline">
             Đăng nhập
           </Link>
         </p>

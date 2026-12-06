@@ -52,11 +52,11 @@ export const DeleteProblemConfirmDialog: React.FC<DeleteProblemConfirmDialogProp
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4"
       onClick={() => !deleting && onCancel()}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] p-5 shadow-xl space-y-4"
+        className="animate-scale-in w-full max-w-md rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#111114] p-5 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -104,7 +104,7 @@ export const DeleteProblemConfirmDialog: React.FC<DeleteProblemConfirmDialogProp
               >
                 {copied ? (
                   <>
-                    <Check className="h-3 w-3 text-[#1F6F45] dark:text-[#84CBA3]" /> Đã copy
+                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Đã chép
                   </>
                 ) : (
                   <>

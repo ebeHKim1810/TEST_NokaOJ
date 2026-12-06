@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   ArrowUpDown,
   CheckCircle2,
   CircleDot,
@@ -204,258 +205,336 @@ export const ProblemsetPage: React.FC = () => {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Problemset</h1>
-          <p className="text-xs text-zinc-500">{total} bài tập khả dụng</p>
+    <div className="space-y-5">
+      {/* Editorial Index Header */}
+      <div
+        className="flex flex-wrap items-end justify-between gap-3 pb-4"
+        style={{ borderBottom: '2px solid var(--border-strong)' }}
+      >
+        <div className="space-y-1">
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
+            INDEX // PROBLEM ARCHIVE
+          </div>
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+              Kho bài tập
+            </h1>
+            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--text-primary)]">
+              {total} BÀI
+            </span>
+          </div>
         </div>
         {isStaff && (
-          <Link to="/admin/problems/new" className="noka-btn-primary">
+          <Link to="/admin/problems/new" className="noka-btn-primary font-mono text-xs uppercase tracking-wider font-semibold">
             <Plus className="h-4 w-4" /> Tạo bài tập mới
           </Link>
         )}
       </div>
 
       {/* Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-        <div className="relative lg:col-span-2">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
-          <input
-            value={search}
+      <div className="noka-section p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+          <div className="relative sm:col-span-2 lg:col-span-4">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Tìm theo tên hoặc mã bài..."
+              className="noka-input h-10 pl-9"
+            />
+          </div>
+          <select
+            value={tag}
             onChange={(e) => {
-              setSearch(e.target.value);
+              setTag(e.target.value);
               setPage(1);
             }}
-            placeholder="Tìm theo tên hoặc mã bài..."
-            className="noka-input pl-8"
-          />
+            className="noka-input h-10 lg:col-span-2"
+          >
+            <option value="">Tất cả chủ đề</option>
+            {tags.map((t) => (
+              <option key={t.id} value={t.slug}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={difficulty}
+            onChange={(e) => {
+              setDifficulty(e.target.value);
+              setPage(1);
+            }}
+            className="noka-input h-10 lg:col-span-2"
+          >
+            <option value="">Mọi độ khó</option>
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+          <select
+            value={solvedStatus}
+            onChange={(e) => {
+              setSolvedStatus(e.target.value);
+              setPage(1);
+            }}
+            className="noka-input h-10 lg:col-span-2"
+          >
+            <option value="">Mọi trạng thái</option>
+            <option value="solved">Đã giải</option>
+            <option value="unsolved">Chưa giải</option>
+          </select>
+          <select
+            value={visibility}
+            onChange={(e) => {
+              setVisibility(e.target.value);
+              setPage(1);
+            }}
+            className="noka-input h-10 lg:col-span-2"
+          >
+            {isStaff ? (
+              <>
+                <option value="">Mọi hiển thị</option>
+                <option value="public">Public (Công khai)</option>
+                <option value="private">Private (Chỉ định)</option>
+                <option value="hidden">Hidden (Ẩn)</option>
+                <option value="classroom">Classroom</option>
+              </>
+            ) : (
+              <>
+                <option value="">Tất cả nguồn</option>
+                <option value="public">Công khai</option>
+                <option value="private">Chỉ định riêng</option>
+                <option value="assigned">Được giao</option>
+              </>
+            )}
+          </select>
         </div>
-        <select
-          value={tag}
-          onChange={(e) => {
-            setTag(e.target.value);
-            setPage(1);
-          }}
-          className="noka-input"
-        >
-          <option value="">Tất cả chủ đề</option>
-          {tags.map((t) => (
-            <option key={t.id} value={t.slug}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={difficulty}
-          onChange={(e) => {
-            setDifficulty(e.target.value);
-            setPage(1);
-          }}
-          className="noka-input"
-        >
-          <option value="">Mọi độ khó</option>
-          <option value="easy">Easy</option>
-          <option value="medium">Medium</option>
-          <option value="hard">Hard</option>
-        </select>
-        <select
-          value={solvedStatus}
-          onChange={(e) => {
-            setSolvedStatus(e.target.value);
-            setPage(1);
-          }}
-          className="noka-input"
-        >
-          <option value="">Mọi trạng thái</option>
-          <option value="solved">Đã giải</option>
-          <option value="unsolved">Chưa giải</option>
-        </select>
-        <select
-          value={visibility}
-          onChange={(e) => {
-            setVisibility(e.target.value);
-            setPage(1);
-          }}
-          className="noka-input"
-        >
-          {isStaff ? (
-            <>
-              <option value="">Mọi hiển thị</option>
-              <option value="public">Public (Công khai)</option>
-              <option value="private">Private (Chỉ định)</option>
-              <option value="hidden">Hidden (Ẩn)</option>
-              <option value="classroom">Classroom</option>
-            </>
-          ) : (
-            <>
-              <option value="">Tất cả nguồn</option>
-              <option value="public">Công khai</option>
-              <option value="private">Chỉ định riêng</option>
-              <option value="assigned">Được giao</option>
-            </>
-          )}
-        </select>
       </div>
 
-      {/* Problem Table */}
+      {/* Editorial Technical Index Table */}
       <div className="noka-section overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-sm text-zinc-500">Đang tải danh sách bài tập...</div>
+          <div className="p-12 text-center font-mono text-xs uppercase tracking-wider text-stone-400">
+            ĐANG TẢI DANH SÁCH BÀI TẬP...
+          </div>
         ) : items.length === 0 ? (
-          <div className="p-8 text-center text-sm text-zinc-500">Không tìm thấy bài tập phù hợp bộ lọc.</div>
+          <div className="p-12 text-center text-sm text-stone-500 dark:text-zinc-400">
+            Không tìm thấy bài tập phù hợp bộ lọc.
+          </div>
         ) : (
           <table className="noka-table">
             <thead>
               <tr>
-                <th className="w-24 cursor-pointer" onClick={() => toggleSort('code')}>
-                  <span className="inline-flex items-center gap-1">ID <ArrowUpDown className="h-3 w-3" /></span>
+                <th className="w-32 cursor-pointer select-none" onClick={() => toggleSort('code')}>
+                  <span className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-stone-100 transition-colors">
+                    MÃ BÀI <ArrowUpDown className="h-3 w-3" />
+                  </span>
                 </th>
-                <th className="cursor-pointer" onClick={() => toggleSort('title')}>
-                  <span className="inline-flex items-center gap-1">Tên bài <ArrowUpDown className="h-3 w-3" /></span>
+                <th className="w-10 text-center" title="Trạng thái làm bài">TT</th>
+                <th className="cursor-pointer select-none" onClick={() => toggleSort('title')}>
+                  <span className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-stone-100 transition-colors">
+                    TIÊU ĐỀ BÀI TẬP <ArrowUpDown className="h-3 w-3" />
+                  </span>
                 </th>
-                <th>Chủ đề</th>
-                <th className="cursor-pointer" onClick={() => toggleSort('difficulty')}>
-                  <span className="inline-flex items-center gap-1">Độ khó <ArrowUpDown className="h-3 w-3" /></span>
+                <th className="hidden lg:table-cell">TIME / MEM</th>
+                <th className="cursor-pointer select-none" onClick={() => toggleSort('difficulty')}>
+                  <span className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-stone-100 transition-colors">
+                    ĐỘ KHÓ <ArrowUpDown className="h-3 w-3" />
+                  </span>
                 </th>
-                {isStaff && <th>Hiển thị / Lưu bài</th>}
-                <th className="text-right">Điểm</th>
-                <th className="text-center">Trạng thái</th>
-                <th className="text-right cursor-pointer" onClick={() => toggleSort('ac_rate')}>
-                  <span className="inline-flex items-center gap-1 justify-end">AC <ArrowUpDown className="h-3 w-3" /></span>
+                {isStaff && <th>HIỂN THỊ / LƯU BÀI</th>}
+                <th className="text-right cursor-pointer select-none" onClick={() => toggleSort('ac_rate')}>
+                  <span className="inline-flex items-center gap-1 justify-end hover:text-zinc-950 dark:hover:text-stone-100 transition-colors">
+                    TỶ LỆ AC <ArrowUpDown className="h-3 w-3" />
+                  </span>
                 </th>
-                <th className="text-right">Thao tác</th>
+                <th className="text-right w-24">MỞ</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((p) => (
-                <tr key={p.id}>
-                  <td className="font-mono text-xs text-zinc-500">{p.code}</td>
-                  <td>
-                    <div className="flex items-center gap-2">
+              {items.map((p) => {
+                const acPercent = Math.min(100, Math.max(0, Number(p.ac_rate) || 0));
+                return (
+                  <tr
+                    key={p.id}
+                    className="group transition-colors duration-150"
+                  >
+                    {/* Editorial Code Stamp with Sliding Accent Left Indicator Bar */}
+                    <td className="border-l-4 border-l-transparent group-hover:border-l-[var(--accent)] transition-colors duration-200 whitespace-nowrap">
                       <Link
                         to={`/problems/${p.code}`}
                         onMouseEnter={() => api.prefetchProblem(p.code)}
-                        className="font-medium text-zinc-900 dark:text-zinc-100 hover:text-[#2A5C99] dark:hover:text-[#89B4E8]"
+                        className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-[var(--text-primary)] group-hover:border-[var(--accent)] transition-colors"
                       >
-                        {p.title}
+                        <span className="text-[var(--text-muted)] mr-0.5">#</span>
+                        {p.code}
                       </Link>
-                      {!isStaff && p.visibility === 'private' && (
-                        <VisibilityBadge visibility="private" />
+                    </td>
+
+                    {/* Status Icon */}
+                    <td className="text-center">
+                      {p.user_status === 'solved' ? (
+                        <span title="Đã giải (AC)" className="inline-flex justify-center">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        </span>
+                      ) : p.user_status === 'attempted' ? (
+                        <span title="Đã thử chưa AC" className="inline-flex justify-center">
+                          <CircleDot className="h-4 w-4 text-rose-500 dark:text-rose-400" />
+                        </span>
+                      ) : (
+                        <span className="font-mono text-stone-300 dark:text-zinc-700">·</span>
                       )}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="flex flex-wrap gap-1">
-                      {p.tags.slice(0, 3).map((t) => (
-                        <span
-                          key={t}
-                          className="rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-400"
-                        >
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td>
-                    <DifficultyBadge difficulty={p.difficulty} />
-                  </td>
-                  {isStaff && (
+                    </td>
+
+                    {/* Bold Title + Tags */}
                     <td>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <VisibilityBadge
-                          visibility={p.visibility}
-                          allowedCount={p.allowed_user_count}
-                        />
-                        <select
-                          aria-label={`Đổi hiển thị ${p.code}`}
-                          disabled={updatingId === p.id}
-                          value={p.visibility}
-                          onChange={(e) =>
-                            handleQuickVisibilityChange(p, e.target.value as Visibility)
-                          }
-                          className="rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-[#2A5C99]"
-                        >
-                          <option value="public">Public</option>
-                          <option value="private">Private</option>
-                          <option value="hidden">Hidden</option>
-                          {p.visibility === 'classroom' && (
-                            <option value="classroom">Classroom</option>
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/problems/${p.code}`}
+                            onMouseEnter={() => api.prefetchProblem(p.code)}
+                            className="font-display text-[15px] font-bold tracking-tight text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors"
+                          >
+                            {p.title}
+                          </Link>
+                          {!isStaff && p.visibility === 'private' && (
+                            <VisibilityBadge visibility="private" />
                           )}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => openAccessModal(p)}
-                          title="Cấu hình danh sách học sinh Private & chế độ lưu bài nộp"
-                          className="inline-flex items-center gap-1 rounded border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                        >
-                          {p.visibility === 'private' ? (
-                            <>
-                              <Users className="h-3 w-3" /> HS
-                            </>
-                          ) : (
-                            <Settings2 className="h-3 w-3" />
-                          )}
-                        </button>
-                        <span
-                          title={
-                            p.submission_retention_mode === 'best'
-                              ? 'Chính sách lưu bài: giữ lần điểm cao nhất'
-                              : 'Chính sách lưu bài: giữ lần nộp mới nhất'
-                          }
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                            p.submission_retention_mode === 'best'
-                              ? 'bg-[#EBF3FC] text-[#2A5C99] dark:bg-[#89B4E8]/15 dark:text-[#A7C8F0]'
-                              : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-                          }`}
-                        >
-                          {p.submission_retention_mode === 'best' ? 'Lưu: Cao nhất' : 'Lưu: Cuối'}
-                        </span>
+                        </div>
+                        {p.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {p.tags.slice(0, 3).map((t) => (
+                              <span
+                                key={t}
+                                className="rounded bg-stone-100 dark:bg-zinc-800/90 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-stone-500 dark:text-zinc-400"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </td>
-                  )}
-                  <td className="text-right font-mono text-xs">{p.points}</td>
-                  <td className="text-center">
-                    {p.user_status === 'solved' ? (
-                      <CheckCircle2 className="mx-auto h-4 w-4 text-[#1F6F45] dark:text-[#84CBA3]" />
-                    ) : p.user_status === 'attempted' ? (
-                      <CircleDot className="mx-auto h-4 w-4 text-[#945214] dark:text-[#EDB57E]" />
-                    ) : (
-                      <span className="text-zinc-300 dark:text-zinc-700">—</span>
-                    )}
-                  </td>
-                  <td className="text-right font-mono text-xs text-zinc-500">
-                    {p.ac_count} ({p.ac_rate}%)
-                  </td>
-                  <td className="text-right space-x-2 whitespace-nowrap">
-                    <Link
-                      to={`/problems/${p.code}`}
-                      onMouseEnter={() => api.prefetchProblem(p.code)}
-                      className="text-xs font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline"
-                    >
-                      Giải
-                    </Link>
+
+                    {/* Monospace Hardware Specs */}
+                    <td className="hidden lg:table-cell whitespace-nowrap">
+                      <span className="font-mono text-[11px] uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                        {p.time_limit_ms}MS <span className="text-stone-300 dark:text-zinc-700">/</span> {p.memory_limit_mb}MB
+                      </span>
+                    </td>
+
+                    <td>
+                      <DifficultyBadge difficulty={p.difficulty} />
+                    </td>
+
                     {isStaff && (
-                      <Link
-                        to={`/admin/problems/${p.id}/edit`}
-                        className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                      >
-                        Sửa
-                      </Link>
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <VisibilityBadge
+                            visibility={p.visibility}
+                            allowedCount={p.allowed_user_count}
+                          />
+                          <select
+                            aria-label={`Đổi hiển thị ${p.code}`}
+                            disabled={updatingId === p.id}
+                            value={p.visibility}
+                            onChange={(e) =>
+                              handleQuickVisibilityChange(p, e.target.value as Visibility)
+                            }
+                            className="rounded-md border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700 dark:text-stone-300 focus:outline-none focus:border-orange-600 transition-colors"
+                          >
+                            <option value="public">Public</option>
+                            <option value="private">Private</option>
+                            <option value="hidden">Hidden</option>
+                            {p.visibility === 'classroom' && (
+                              <option value="classroom">Classroom</option>
+                            )}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => openAccessModal(p)}
+                            title="Cấu hình danh sách học sinh Private & chế độ lưu bài nộp"
+                            className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 dark:text-stone-300 hover:border-zinc-950 dark:hover:border-stone-400 transition-colors"
+                          >
+                            {p.visibility === 'private' ? (
+                              <>
+                                <Users className="h-3 w-3" /> HS
+                              </>
+                            ) : (
+                              <Settings2 className="h-3 w-3" />
+                            )}
+                          </button>
+                          <span
+                            title={
+                              p.submission_retention_mode === 'best'
+                                ? 'Chính sách lưu bài: giữ lần điểm cao nhất'
+                                : 'Chính sách lưu bài: giữ lần nộp mới nhất'
+                            }
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                              p.submission_retention_mode === 'best'
+                                ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                : 'bg-stone-100 text-stone-500 dark:bg-zinc-800 dark:text-zinc-400'
+                            }`}
+                          >
+                            {p.submission_retention_mode === 'best' ? 'BEST' : 'LAST'}
+                          </span>
+                        </div>
+                      </td>
                     )}
-                    {canDeleteProblem(p) && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(p)}
-                        title={`Xóa vĩnh viễn bài tập ${p.code}`}
-                        className="inline-flex items-center justify-center rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 align-middle"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+
+                    {/* Aligned Monospace AC Rate + Razor-Thin Progress Bar */}
+                    <td className="text-right whitespace-nowrap">
+                      <div className="inline-flex flex-col items-end gap-1">
+                        <div className="font-mono text-xs">
+                          <span className="font-bold text-zinc-900 dark:text-stone-100">{p.ac_count}</span>
+                          <span className="text-stone-400 dark:text-zinc-500"> · {p.ac_rate}%</span>
+                        </div>
+                        <div className="h-1 w-16 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${acPercent}%`, backgroundColor: 'var(--accent)' }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Right-Edge Sliding Arrow + Staff Controls */}
+                    <td className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {isStaff && (
+                          <Link
+                            to={`/admin/problems/${p.id}/edit`}
+                            className="rounded-md px-2 py-1 font-mono text-[11px] font-medium text-stone-500 hover:bg-stone-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-stone-100 transition-colors"
+                          >
+                            Sửa
+                          </Link>
+                        )}
+                        {canDeleteProblem(p) && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(p)}
+                            title={`Xóa vĩnh viễn bài tập ${p.code}`}
+                            className="inline-flex items-center justify-center rounded-md p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <Link
+                          to={`/problems/${p.code}`}
+                          onMouseEnter={() => api.prefetchProblem(p.code)}
+                          aria-label={`Mở bài ${p.code}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] group-hover:bg-[var(--nav-pill-bg)] group-hover:text-[var(--nav-pill-fg)] transition-all duration-200 ease-swiss"
+                        >
+                          <ArrowRight className="h-4 w-4 -translate-x-0.5 opacity-60 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-200 ease-swiss" />
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -463,16 +542,16 @@ export const ProblemsetPage: React.FC = () => {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between text-xs text-zinc-500">
+        <div className="flex items-center justify-between font-mono text-xs text-stone-500 dark:text-zinc-400">
           <span>
-            Trang {page} / {totalPages}
+            PAGE <strong className="text-zinc-950 dark:text-stone-100">{page}</strong> / {totalPages}
           </span>
           <div className="flex gap-2">
             <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="noka-btn-secondary text-xs">
-              Trước
+              ← Trước
             </button>
             <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="noka-btn-secondary text-xs">
-              Sau
+              Sau →
             </button>
           </div>
         </div>
@@ -480,30 +559,30 @@ export const ProblemsetPage: React.FC = () => {
 
       {/* Quick Visibility, Allowed Users & Retention Modal */}
       {accessModalProblem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] p-5 shadow-lg space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
+          <div className="animate-scale-in w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#111114] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-stone-200 dark:border-zinc-800 pb-3">
               <div>
-                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                  Phân quyền & Lưu bài nộp — {accessModalProblem.code}
+                <h2 className="font-display text-base font-bold text-zinc-950 dark:text-stone-100">
+                  Phân quyền & Lưu bài nộp — <span className="font-mono text-orange-600 dark:text-orange-400">#{accessModalProblem.code}</span>
                 </h2>
-                <p className="text-xs text-zinc-500">{accessModalProblem.title}</p>
+                <p className="text-xs text-stone-500 dark:text-zinc-400">{accessModalProblem.title}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setAccessModalProblem(null)}
-                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-zinc-950 dark:hover:bg-zinc-800 dark:hover:text-stone-200 transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {loadingAccess ? (
-              <div className="py-8 text-center text-xs text-zinc-500">Đang tải cấu hình...</div>
+              <div className="py-8 text-center font-mono text-xs text-stone-500">ĐANG TẢI CẤU HÌNH...</div>
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  <div className="text-xs font-semibold text-zinc-700 dark:text-stone-300">
                     Chế độ hiển thị & phân quyền học sinh
                   </div>
                   <ProblemAccessPicker
@@ -514,40 +593,40 @@ export const ProblemsetPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="space-y-1.5 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                  <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                <div className="space-y-2 border-t border-stone-200 dark:border-zinc-800 pt-3.5">
+                  <div className="text-xs font-semibold text-zinc-700 dark:text-stone-300">
                     Chế độ lưu bài nộp của học sinh (tối đa 1 bản / học sinh)
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       onClick={() => setModalRetention('latest')}
-                      className={`rounded-md border p-2.5 text-left transition-colors ${
+                      className={`rounded-xl border p-3 text-left transition-all duration-200 ${
                         modalRetention === 'latest'
-                          ? 'border-[#2A5C99] bg-[#2A5C99]/[0.07] dark:border-[#89B4E8] dark:bg-[#89B4E8]/15'
-                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                          ? 'border-orange-600 bg-orange-50/70 dark:border-orange-500 dark:bg-orange-950/30'
+                          : 'border-stone-200 dark:border-zinc-800 hover:bg-stone-50 dark:hover:bg-zinc-900'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      <div className="text-xs font-semibold text-zinc-950 dark:text-stone-100">
                         Lưu lần nộp cuối cùng (Mặc định)
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-stone-500 dark:text-zinc-400 mt-0.5">
                         Chỉ giữ bài nộp mới nhất, tự động xóa các bài nộp cũ hơn trên DB & R2.
                       </div>
                     </button>
                     <button
                       type="button"
                       onClick={() => setModalRetention('best')}
-                      className={`rounded-md border p-2.5 text-left transition-colors ${
+                      className={`rounded-xl border p-3 text-left transition-all duration-200 ${
                         modalRetention === 'best'
-                          ? 'border-[#2A5C99] bg-[#2A5C99]/[0.07] dark:border-[#89B4E8] dark:bg-[#89B4E8]/15'
-                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                          ? 'border-orange-600 bg-orange-50/70 dark:border-orange-500 dark:bg-orange-950/30'
+                          : 'border-stone-200 dark:border-zinc-800 hover:bg-stone-50 dark:hover:bg-zinc-900'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      <div className="text-xs font-semibold text-zinc-950 dark:text-stone-100">
                         Lưu lần có điểm cao nhất
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5">
+                      <div className="text-[11px] text-stone-500 dark:text-zinc-400 mt-0.5">
                         Giữ bản điểm cao nhất (bằng điểm giữ bản mới hơn); bài điểm thấp hơn sẽ tự xóa sau khi hiển thị kết quả.
                       </div>
                     </button>
@@ -556,7 +635,7 @@ export const ProblemsetPage: React.FC = () => {
               </>
             )}
 
-            <div className="flex justify-end gap-2 border-t border-zinc-200 dark:border-zinc-800 pt-3">
+            <div className="flex justify-end gap-2 border-t border-stone-200 dark:border-zinc-800 pt-3.5">
               <button
                 type="button"
                 onClick={() => setAccessModalProblem(null)}
@@ -577,6 +656,7 @@ export const ProblemsetPage: React.FC = () => {
           </div>
         </div>
       )}
+
       <DeleteProblemConfirmDialog
         open={Boolean(deleteTarget)}
         problemCode={deleteTarget?.code ?? ''}

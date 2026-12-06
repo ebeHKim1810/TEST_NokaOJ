@@ -4,36 +4,209 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --bg-base: #ffffff;
-    --bg-subtle: #f8f9fb;
-    --border-subtle: #e5e7eb;
-    --text-primary: #111318;
-    --text-muted: #646a73;
-    --accent-blue: #89b4e8;
-    --accent-green: #84cba3;
-    --accent-pink: #e59cb4;
-    --accent-orange: #edb57e;
+  /* =========================================================================
+     1. ARTISTIC THEMES (6 curated palettes driven by CSS Custom Properties)
+     ========================================================================= */
+
+  /* Pure Light (Sáng Tinh Khôi — Default Swiss-Tech) */
+  :root,
+  :root[data-theme='light'] {
+    --bg-primary: #faf9f6;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f5f5f4;
+    --bg-nav: rgba(255, 255, 255, 0.84);
+    --border: #e7e5e4;
+    --border-strong: #d6d3d1;
+    --text-primary: #09090b;
+    --text-muted: #78716c;
+    --accent: #ea580c;
+    --accent-hover: #c2410c;
+    --accent-soft: rgba(234, 88, 12, 0.1);
+    --accent-fg: #ffffff;
+    --nav-pill-bg: #09090b;
+    --nav-pill-fg: #ffffff;
+    --grid-line: rgba(231, 229, 228, 0.65);
+    --radius-card: 1rem;
+    --radius-control: 0.75rem;
   }
 
+  /* Obsidian Dark (Tối Mực Đêm) */
+  :root[data-theme='dark'],
   .dark {
-    --bg-base: #0e1013;
+    --bg-primary: #09090b;
+    --bg-surface: #121215;
+    --bg-subtle: #18181b;
+    --bg-nav: rgba(9, 9, 11, 0.84);
+    --border: #27272a;
+    --border-strong: #3f3f46;
+    --text-primary: #fafaf9;
+    --text-muted: #a1a1aa;
+    --accent: #f97316;
+    --accent-hover: #ea580c;
+    --accent-soft: rgba(249, 115, 22, 0.15);
+    --accent-fg: #ffffff;
+    --nav-pill-bg: #fafaf9;
+    --nav-pill-fg: #09090b;
+    --grid-line: rgba(39, 39, 42, 0.6);
+  }
+
+  /* Nordic Mist (Sương Mù Bắc Âu) */
+  :root[data-theme='nordic'] {
+    --bg-primary: #eceff4;
+    --bg-surface: #f8fafc;
+    --bg-subtle: #e5e9f0;
+    --bg-nav: rgba(248, 250, 252, 0.86);
+    --border: #d8dee9;
+    --border-strong: #b8c4d6;
+    --text-primary: #2e3440;
+    --text-muted: #4c566a;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.12);
+    --accent-fg: #ffffff;
+    --nav-pill-bg: #2e3440;
+    --nav-pill-fg: #f8fafc;
+    --grid-line: rgba(184, 196, 214, 0.48);
+  }
+
+  /* Matcha Editorial (Giấy Gạo & Trà Xanh) */
+  :root[data-theme='matcha'] {
+    --bg-primary: #f5f5f0;
+    --bg-surface: #fcfdfb;
+    --bg-subtle: #ebeee7;
+    --bg-nav: rgba(252, 253, 251, 0.86);
+    --border: #dce2d7;
+    --border-strong: #bcc8b4;
+    --text-primary: #1c2b22;
+    --text-muted: #52665a;
+    --accent: #2d6a4f;
+    --accent-hover: #1b4332;
+    --accent-soft: rgba(45, 106, 79, 0.12);
+    --accent-fg: #ffffff;
+    --nav-pill-bg: #1c2b22;
+    --nav-pill-fg: #fcfdfb;
+    --grid-line: rgba(188, 200, 180, 0.45);
+  }
+
+  /* Rosewood & Sepia (Hoàng Hôn Cổ Điển) */
+  :root[data-theme='rosewood'] {
+    --bg-primary: #fbf7f4;
+    --bg-surface: #fffdfb;
+    --bg-subtle: #f3eae4;
+    --bg-nav: rgba(255, 253, 251, 0.86);
+    --border: #e7dad2;
+    --border-strong: #d3bdb0;
+    --text-primary: #2b1e1a;
+    --text-muted: #725b54;
+    --accent: #be123c;
+    --accent-hover: #9f1239;
+    --accent-soft: rgba(190, 18, 60, 0.11);
+    --accent-fg: #ffffff;
+    --nav-pill-bg: #2b1e1a;
+    --nav-pill-fg: #fffdfb;
+    --grid-line: rgba(211, 189, 176, 0.45);
+  }
+
+  /* Tokyo Midnight (Đêm Tokyo) */
+  :root[data-theme='tokyo'] {
+    --bg-primary: #1a1b26;
+    --bg-surface: #24283b;
+    --bg-subtle: #1f2335;
+    --bg-nav: rgba(26, 27, 38, 0.88);
+    --border: #333955;
+    --border-strong: #464f73;
+    --text-primary: #c0caf5;
+    --text-muted: #8b95c9;
+    --accent: #7aa2f7;
+    --accent-hover: #5d8cf5;
+    --accent-soft: rgba(122, 162, 247, 0.16);
+    --accent-fg: #1a1b26;
+    --nav-pill-bg: #7aa2f7;
+    --nav-pill-fg: #1a1b26;
+    --grid-line: rgba(70, 79, 115, 0.35);
+  }
+
+  /* =========================================================================
+     2. CLASSIC MODE OVERRIDES (Admin Global Switch: Giao diện Tiêu chuẩn Main)
+     ========================================================================= */
+  :root[data-ui-mode='classic'][data-theme='light'] {
+    --bg-primary: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f8f9fb;
+    --bg-nav: rgba(255, 255, 255, 0.96);
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --text-primary: #111318;
+    --text-muted: #646a73;
+    --accent: #2a5c99;
+    --accent-hover: #224c80;
+    --accent-soft: #ebf3fc;
+    --accent-fg: #ffffff;
+    --nav-pill-bg: #ebf3fc;
+    --nav-pill-fg: #2a5c99;
+    --radius-card: 0.375rem;
+    --radius-control: 0.375rem;
+  }
+
+  :root[data-ui-mode='classic'][data-theme='dark'] {
+    --bg-primary: #0e1013;
+    --bg-surface: #12151b;
     --bg-subtle: #15181e;
-    --border-subtle: #252a33;
+    --bg-nav: rgba(14, 16, 19, 0.96);
+    --border: #252a33;
+    --border-strong: #374151;
     --text-primary: #edf0f5;
     --text-muted: #9098a6;
+    --accent: #89b4e8;
+    --accent-hover: #75a5df;
+    --accent-soft: rgba(137, 180, 232, 0.15);
+    --accent-fg: #0e1013;
+    --nav-pill-bg: rgba(137, 180, 232, 0.15);
+    --nav-pill-fg: #a7c8f0;
+    --radius-card: 0.375rem;
+    --radius-control: 0.375rem;
+  }
+
+  :root[data-ui-mode='classic'] {
+    --radius-card: 0.375rem;
+    --radius-control: 0.375rem;
   }
 
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: var(--bg-base);
+    background-color: var(--bg-primary);
     color: var(--text-primary);
     font-size: 14px;
-    line-height: 1.55;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 220ms ease, color 220ms ease;
   }
 
-  code, pre {
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  body ::selection {
+    background-color: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  }
+
+  :root[data-ui-mode='classic'] h1,
+  :root[data-ui-mode='classic'] h2,
+  :root[data-ui-mode='classic'] h3,
+  :root[data-ui-mode='classic'] .font-display {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -43,39 +216,168 @@ input[type='password']::-ms-clear {
   display: none;
 }
 
-/* Clean developer-tool component primitives (Linear / GitHub / JetBrains aesthetic) */
-.noka-input {
-  @apply w-full rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#7BA7D9] transition-colors;
+/* Theme-Aware Swiss-Tech / Neo-Editorial Primitives */
+@layer components {
+  .noka-section {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    color: var(--text-primary);
+    transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+  }
+
+  .noka-dark-panel {
+    @apply rounded-2xl border border-zinc-800 bg-[#09090B] text-stone-100;
+  }
+
+  .noka-label {
+    color: var(--text-muted);
+    @apply block font-mono text-[11px] font-semibold uppercase tracking-wider mb-1.5;
+  }
+
+  .noka-input {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    color: var(--text-primary);
+    @apply w-full px-3 py-2 text-sm focus:outline-none transition-all duration-200;
+  }
+
+  .noka-input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.7;
+  }
+
+  .noka-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  /* Primary Accent CTA — dynamically adapts to all 6 themes & Classic mode */
+  .noka-btn-primary {
+    background-color: var(--accent);
+    color: var(--accent-fg);
+    border-radius: var(--radius-control);
+    @apply inline-flex items-center justify-center gap-1.5 active:scale-[0.98] px-4 py-2 text-sm font-medium transition-all duration-200 ease-swiss disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+
+  .noka-btn-primary:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+  }
+
+  /* High-Contrast Ink CTA */
+  .noka-btn-ink {
+    background-color: var(--nav-pill-bg);
+    color: var(--nav-pill-fg);
+    border-radius: var(--radius-control);
+    @apply inline-flex items-center justify-center gap-1.5 active:scale-[0.98] px-4 py-2 text-sm font-medium transition-all duration-200 ease-swiss hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+
+  .noka-btn-secondary {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    color: var(--text-primary);
+    @apply inline-flex items-center justify-center gap-1.5 active:scale-[0.98] px-3.5 py-2 text-sm font-medium transition-all duration-200 ease-swiss disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+
+  .noka-btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-subtle);
+    border-color: var(--text-primary);
+  }
+
+  .noka-btn-danger {
+    border-radius: var(--radius-control);
+    @apply inline-flex items-center justify-center gap-1.5 border border-rose-300 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 hover:border-rose-400 active:scale-[0.98] dark:hover:bg-rose-950/70 px-3.5 py-2 text-sm font-medium text-rose-700 dark:text-rose-300 transition-all duration-200 ease-swiss disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+
+  .noka-table {
+    @apply w-full border-collapse text-left text-sm;
+  }
+
+  .noka-table th {
+    border-bottom: 1px solid var(--border);
+    background-color: var(--bg-subtle);
+    color: var(--text-muted);
+    @apply px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider;
+  }
+
+  .noka-table td {
+    border-bottom: 1px solid var(--border);
+    @apply px-4 py-3 align-middle;
+  }
+
+  .noka-table tbody tr {
+    transition: background-color 150ms ease;
+  }
+
+  .noka-table tbody tr:hover {
+    background-color: var(--bg-subtle);
+  }
+
+  .noka-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  /* Theme-aware architectural hairline grid */
+  .noka-grid-bg {
+    background-image:
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  /* Nothing OS inspired dot matrix for dark technical panels */
+  .noka-dot-matrix {
+    background-image: radial-gradient(rgba(161, 161, 170, 0.22) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+
+  /* Shimmer sweep bar for active judging feedback */
+  .noka-shimmer-bar {
+    @apply relative overflow-hidden h-1 w-full rounded-full bg-zinc-800;
+  }
+
+  .noka-shimmer-bar::after {
+    content: '';
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    @apply absolute inset-y-0 left-0 w-1/2 rounded-full animate-shimmer;
+  }
+
+  .theme-accent {
+    color: var(--accent);
+  }
+
+  .theme-muted {
+    color: var(--text-muted);
+  }
+
+  .stagger-1 {
+    animation-delay: 40ms;
+  }
+  .stagger-2 {
+    animation-delay: 100ms;
+  }
+  .stagger-3 {
+    animation-delay: 160ms;
+  }
+  .stagger-4 {
+    animation-delay: 220ms;
+  }
+
+  /* Music player animated equalizer bars */
+  .noka-eq-bar {
+    transform-origin: bottom;
+    animation: noka-eq-bounce 0.9s ease-in-out infinite;
+  }
 }
 
-.noka-btn-primary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-[#2A5C99] hover:bg-[#224C80] dark:bg-[#89B4E8] dark:hover:bg-[#75A5DF] px-3.5 py-1.5 text-sm font-medium text-white dark:text-[#0E1013] transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
-}
-
-.noka-btn-secondary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#15181E] hover:bg-zinc-50 dark:hover:bg-zinc-800/70 px-3 py-1.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
-}
-
-.noka-btn-danger {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-[#E59CB4]/60 bg-[#FDF0F4] dark:bg-[#E59CB4]/10 hover:bg-[#F9DDE6] dark:hover:bg-[#E59CB4]/20 px-3 py-1.5 text-sm font-medium text-[#9B3558] dark:text-[#F1B6C9] transition-colors disabled:opacity-50;
-}
-
-.noka-table {
-  @apply w-full border-collapse text-left text-sm;
-}
-
-.noka-table th {
-  @apply border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#15181E] px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400;
-}
-
-.noka-table td {
-  @apply border-b border-zinc-100 dark:border-zinc-800/70 px-3.5 py-2.5 align-middle;
-}
-
-.noka-table tbody tr {
-  @apply hover:bg-zinc-50/80 dark:hover:bg-[#15181E]/70 transition-colors;
-}
-
-.noka-section {
-  @apply border border-zinc-200 dark:border-zinc-800 rounded-md bg-white dark:bg-[#12151B];
+@keyframes noka-eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }

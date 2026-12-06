@@ -1,6 +1,7 @@
 """Admin & System Configuration API (/api/v1/admin)."""
 import os
 from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
 
@@ -11,9 +12,44 @@ from backend.app.core.config import get_settings
 from backend.app.core.database import Database, get_db
 from backend.app.core.security import get_client_ip, require_roles
 from backend.app.core.storage import BaseStorage, get_storage
-from backend.app.schemas.schemas import SystemSettingsUpdateRequest, UserUpdateRequest
+from backend.app.schemas.schemas import (
+    SystemSettingsUpdateRequest,
+    UIThemeUpdateRequest,
+    UserUpdateRequest,
+)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+settings_router = APIRouter(prefix="/settings", tags=["Settings"])
+
+
+VALID_AMBIENT_EFFECTS = {"none", "snow", "sakura", "apricot", "stardust"}
+
+
+def _normalize_ui_mode(raw: Optional[str]) -> str:
+    val = (raw or "").strip().lower()
+    return "classic" if val == "classic" else "vip"
+
+
+def _normalize_ambient_effect(raw: Optional[str]) -> str:
+    val = (raw or "").strip().lower()
+    return val if val in VALID_AMBIENT_EFFECTS else "none"
+
+
+@settings_router.get("/ui-theme")
+def get_public_ui_theme(db: Database = Depends(get_db)):
+    """Public endpoint returning active global UI mode ('vip' or 'classic') and default ambient effect."""
+    def _load():
+        rows = db.fetchall(
+            "SELECT key, value FROM system_settings WHERE key IN (%s, %s)",
+            ("ui_mode", "ambient_effect"),
+        )
+        kv = {r["key"]: r["value"] for r in rows}
+        return {
+            "ui_mode": _normalize_ui_mode(kv.get("ui_mode")),
+            "ambient_effect": _normalize_ambient_effect(kv.get("ambient_effect")),
+        }
+
+    return app_cache.get_or_set("public_config:ui_theme", _load, ttl_seconds=60.0)
 
 
 @router.get("/public-config")
@@ -25,6 +61,8 @@ def get_public_config(db: Database = Depends(get_db)):
         return {
             "site_name": kv.get("site_name") or get_settings().app_name,
             "allow_registration": kv.get("allow_registration", "true").lower() == "true",
+            "ui_mode": _normalize_ui_mode(kv.get("ui_mode")),
+            "ambient_effect": _normalize_ambient_effect(kv.get("ambient_effect")),
         }
 
     return app_cache.get_or_set("public_config:global", _load, ttl_seconds=60.0)
@@ -179,6 +217,51 @@ def update_admin_settings(
     )
     invalidate_settings_caches()
     return {"updated": True, "settings": payload.settings}
+
+
+@router.put("/settings/ui-theme")
+def update_admin_ui_theme(
+    payload: UIThemeUpdateRequest,
+    request: Request,
+    current_user: dict = Depends(require_roles("admin")),
+    db: Database = Depends(get_db),
+):
+    """Admin-only endpoint to update global UI mode ('vip'/'classic') and default ambient effect."""
+    updates = {}
+    if payload.ui_mode is not None:
+        updates["ui_mode"] = _normalize_ui_mode(payload.ui_mode)
+    if payload.ambient_effect is not None:
+        updates["ambient_effect"] = _normalize_ambient_effect(payload.ambient_effect)
+
+    for k, v in updates.items():
+        existing = db.fetchone("SELECT key FROM system_settings WHERE key = %s", (k,))
+        if existing:
+            db.execute("UPDATE system_settings SET value = %s WHERE key = %s", (v, k))
+        else:
+            db.execute("INSERT INTO system_settings (key, value) VALUES (%s, %s)", (k, v))
+
+    if updates:
+        record_audit_log(
+            db,
+            current_user["id"],
+            "settings.ui_theme.update",
+            "system_settings",
+            "ui_theme",
+            get_client_ip(request),
+            updates,
+        )
+        invalidate_settings_caches()
+
+    rows = db.fetchall(
+        "SELECT key, value FROM system_settings WHERE key IN (%s, %s)",
+        ("ui_mode", "ambient_effect"),
+    )
+    kv = {r["key"]: r["value"] for r in rows}
+    return {
+        "updated": True,
+        "ui_mode": _normalize_ui_mode(kv.get("ui_mode")),
+        "ambient_effect": _normalize_ambient_effect(kv.get("ambient_effect")),
+    }
 
 
 @router.get("/audit-logs")

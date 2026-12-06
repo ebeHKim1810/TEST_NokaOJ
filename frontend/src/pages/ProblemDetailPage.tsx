@@ -4,9 +4,6 @@ import Editor from '@monaco-editor/react';
 import {
   Play,
   Send,
-  Clock,
-  Cpu,
-  Award,
   Settings,
   ArrowLeft,
   Trophy,
@@ -17,6 +14,12 @@ import {
   Copy,
   Check,
   Trash2,
+  ExternalLink,
+  AlertCircle,
+  Terminal,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../stores/AppContext';
@@ -25,10 +28,93 @@ import { MarkdownLatex } from '../components/MarkdownLatex';
 import { DeleteProblemConfirmDialog } from '../components/DeleteProblemConfirmDialog';
 import { LanguageId, ProblemDetail, ProblemSample } from '../types';
 
+type SurfaceMode = 'light' | 'dark' | 'auto';
+
+const SAMPLE_SURFACE_KEY = 'hkkd_sample_surface_mode';
+const EDITOR_SURFACE_KEY = 'hkkd_editor_surface_mode';
+
+function readStoredSurfaceMode(key: string): SurfaceMode {
+  const raw = localStorage.getItem(key);
+  if (raw === 'light' || raw === 'dark' || raw === 'auto') return raw;
+  return 'auto';
+}
+
 const DEFAULT_TEMPLATES: Record<LanguageId, string> = {
   cpp17: `#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}\n`,
   cpp20: `#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}\n`,
   python3: `import sys\n\ndef solve():\n    data = sys.stdin.read().split()\n    if not data:\n        return\n\nif __name__ == '__main__':\n    solve()\n`,
+};
+
+function getTestMatrixCellStyle(verdict: string, isDark: boolean): { box: string; code: string } {
+  const v = (verdict || '').toUpperCase();
+  if (v === 'AC') {
+    return isDark
+      ? { box: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300', code: 'text-emerald-400' }
+      : { box: 'border-emerald-300 bg-emerald-50 text-emerald-800', code: 'text-emerald-700' };
+  }
+  if (v === 'WA') {
+    return isDark
+      ? { box: 'border-rose-500/40 bg-rose-500/10 text-rose-300', code: 'text-rose-400' }
+      : { box: 'border-rose-300 bg-rose-50 text-rose-800', code: 'text-rose-700' };
+  }
+  if (v === 'TLE' || v === 'MLE') {
+    return isDark
+      ? { box: 'border-amber-500/40 bg-amber-500/10 text-amber-300', code: 'text-amber-400' }
+      : { box: 'border-amber-300 bg-amber-50 text-amber-800', code: 'text-amber-700' };
+  }
+  return isDark
+    ? { box: 'border-zinc-700 bg-zinc-900 text-zinc-300', code: 'text-zinc-200' }
+    : { box: 'border-slate-200 bg-slate-100 text-slate-700', code: 'text-slate-800' };
+}
+
+const SurfaceModeToggle: React.FC<{
+  value: SurfaceMode;
+  onChange: (next: SurfaceMode) => void;
+  darkContainer?: boolean;
+  labelPrefix?: string;
+}> = ({ value, onChange, darkContainer = false, labelPrefix }) => {
+  const options: Array<{ id: SurfaceMode; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }> = [
+    { id: 'light', label: 'Sáng (Trắng)', shortLabel: 'Trắng', icon: Sun },
+    { id: 'dark', label: 'Tối (Đen)', shortLabel: 'Đen', icon: Moon },
+    { id: 'auto', label: 'Theo giao diện', shortLabel: 'Theo giao diện', icon: Monitor },
+  ];
+
+  return (
+    <div
+      role="group"
+      aria-label={labelPrefix || 'Chọn màu hiển thị'}
+      className={`inline-flex items-center rounded-lg border p-0.5 text-[11px] font-medium ${
+        darkContainer
+          ? 'border-zinc-800 bg-zinc-900/90 text-zinc-400'
+          : 'border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+      }`}
+    >
+      {options.map((opt) => {
+        const Icon = opt.icon;
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => onChange(opt.id)}
+            title={opt.label}
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition-all duration-150 whitespace-nowrap ${
+              active
+                ? darkContainer
+                  ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
+                  : 'bg-[var(--nav-pill-bg)] text-[var(--nav-pill-fg)] font-semibold shadow-sm'
+                : darkContainer
+                ? 'hover:text-zinc-100'
+                : 'hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Icon className="h-3 w-3 shrink-0" />
+            <span>{opt.shortLabel}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 };
 
 export const ProblemDetailPage: React.FC = () => {
@@ -37,13 +123,21 @@ export const ProblemDetailPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const rawContestId = searchParams.get('contest_id');
   const contestId = rawContestId && /^\d+$/.test(rawContestId) ? Number(rawContestId) : undefined;
-  const { theme, user, isStaff, toast } = useApp();
+  const { isDarkTheme, uiMode, user, isStaff, toast } = useApp();
 
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
   const [contestInfo, setContestInfo] = useState<{ id: number; title: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [language, setLanguage] = useState<LanguageId>('cpp17');
   const [code, setCode] = useState(DEFAULT_TEMPLATES.cpp17);
+
+  // Local color preferences persisted independently in localStorage
+  const [sampleSurfaceMode, setSampleSurfaceMode] = useState<SurfaceMode>(() =>
+    readStoredSurfaceMode(SAMPLE_SURFACE_KEY)
+  );
+  const [editorSurfaceMode, setEditorSurfaceMode] = useState<SurfaceMode>(() =>
+    readStoredSurfaceMode(EDITOR_SURFACE_KEY)
+  );
 
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -54,6 +148,21 @@ export const ProblemDetailPage: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const handleSampleSurfaceChange = (next: SurfaceMode) => {
+    setSampleSurfaceMode(next);
+    localStorage.setItem(SAMPLE_SURFACE_KEY, next);
+  };
+
+  const handleEditorSurfaceChange = (next: SurfaceMode) => {
+    setEditorSurfaceMode(next);
+    localStorage.setItem(EDITOR_SURFACE_KEY, next);
+  };
+
+  const sampleIsDark =
+    sampleSurfaceMode === 'dark' || (sampleSurfaceMode === 'auto' && isDarkTheme);
+  const editorIsDark =
+    editorSurfaceMode === 'dark' || (editorSurfaceMode === 'auto' && isDarkTheme);
 
   const getDraftKey = (probCode: string, lang: LanguageId) =>
     contestId ? `noka_draft_c${contestId}_${probCode}_${lang}` : `noka_draft_${probCode}_${lang}`;
@@ -156,6 +265,20 @@ export const ProblemDetailPage: React.FC = () => {
         current = await api.getSubmission(sub.id);
         setLatestSub(current);
       }
+      // If judge completed inline without returning per-testcase results yet, fetch detail once
+      if (
+        current.status === 'COMPLETED' &&
+        !Array.isArray(current.results) &&
+        !current.discarded_by_retention
+      ) {
+        try {
+          const detailed = await api.getSubmission(sub.id);
+          current = detailed;
+          setLatestSub(detailed);
+        } catch {
+          // Keep existing summary payload if detail endpoint is unavailable
+        }
+      }
       if (current.verdict === 'AC') toast(`Accepted! (${current.score}/${current.max_score})`, 'success');
       else if (current.status === 'COMPLETED') toast(`Kết quả: ${current.verdict}`, 'warning');
     } catch (err: any) {
@@ -193,8 +316,20 @@ export const ProblemDetailPage: React.FC = () => {
     }
   };
 
-  if (loading) return <div className="py-12 text-center text-sm text-zinc-500">Đang tải đề bài...</div>;
-  if (!problem) return <div className="py-12 text-center text-sm text-zinc-500">Không tìm thấy bài tập.</div>;
+  if (loading) {
+    return (
+      <div className="py-16 text-center font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+        ĐANG TẢI ĐỀ BÀI...
+      </div>
+    );
+  }
+  if (!problem) {
+    return (
+      <div className="py-16 text-center text-sm text-[var(--text-muted)]">
+        Không tìm thấy bài tập.
+      </div>
+    );
+  }
 
   const canDeleteProblem = Boolean(
     user &&
@@ -215,412 +350,759 @@ export const ProblemDetailPage: React.FC = () => {
         ]
       : [];
 
+  const isJudgingActive =
+    submitting || running || Boolean(latestSub && latestSub.status !== 'COMPLETED');
+  const isClassic = uiMode === 'classic';
+
   return (
     <div className="space-y-4">
+      {/* Contest Context Banner */}
       {contestId && (
-        <div className="noka-section px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm bg-[#2A5C99]/5 dark:bg-[#89B4E8]/10 border-[#2A5C99]/20 dark:border-[#89B4E8]/20">
-          <div className="flex items-center gap-2 font-medium">
-            <Trophy className="h-4 w-4 text-[#2A5C99] dark:text-[#89B4E8]" />
-            <span>Đang làm bài trong kỳ thi: {contestInfo?.title || `#${contestId}`}</span>
+        <div
+          className="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+          style={{
+            backgroundColor: isClassic ? 'var(--accent-soft)' : '#09090B',
+            borderColor: isClassic ? 'var(--border)' : '#27272A',
+            color: isClassic ? 'var(--text-primary)' : '#F5F5F4',
+          }}
+        >
+          <div className="flex items-center gap-2.5">
+            <span
+              className="flex h-6 w-6 items-center justify-center rounded-md shrink-0"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+            </span>
+            <span className="font-mono uppercase tracking-wider opacity-75">CONTEST //</span>
+            <strong className="font-display text-sm font-semibold">
+              {contestInfo?.title || `#${contestId}`}
+            </strong>
           </div>
-          <div className="flex items-center gap-3 text-xs">
-            <Link to={`/contests/${contestId}`} className="inline-flex items-center gap-1 text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
+          <div className="flex items-center gap-4 font-mono text-[11px] uppercase tracking-wider">
+            <Link
+              to={`/contests/${contestId}`}
+              className="inline-flex items-center gap-1 opacity-85 hover:opacity-100 hover:underline"
+            >
               <ArrowLeft className="h-3.5 w-3.5" /> Quay lại kỳ thi
             </Link>
-            <Link to={`/contests/${contestId}?tab=scoreboard`} className="font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
-              Xem bảng điểm
+            <Link
+              to={`/contests/${contestId}?tab=scoreboard`}
+              className="font-semibold hover:underline"
+              style={{ color: 'var(--accent)' }}
+            >
+              Bảng xếp hạng →
             </Link>
           </div>
         </div>
       )}
+
       {!contestId && problem.block_old_code && (
-        <div className="rounded-md border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200">
-          Bạn đang tham gia kỳ thi có khóa xem lại code cũ — bản nháp và bài nộp cũ không được hiển thị.
+        <div className="rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            Bạn đang tham gia kỳ thi có khóa xem lại code cũ — bản nháp và bài nộp cũ không được hiển thị.
+          </span>
         </div>
       )}
+
       {/* Mobile Tab Switcher (Đề bài / Code) */}
-      <div className="flex lg:hidden rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#15181E] p-1 gap-1">
+      <div className="flex lg:hidden rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-1 gap-1">
         <button
           type="button"
           onClick={() => setMobileTab('statement')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-all duration-200"
+          style={
             mobileTab === 'statement'
-              ? 'bg-white dark:bg-[#1E222B] text-[#2A5C99] dark:text-[#89B4E8] shadow-sm'
-              : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
-          }`}
+              ? { backgroundColor: 'var(--nav-pill-bg)', color: 'var(--nav-pill-fg)' }
+              : { color: 'var(--text-muted)' }
+          }
         >
           <BookOpen className="h-3.5 w-3.5" /> Đề bài
         </button>
         <button
           type="button"
           onClick={() => setMobileTab('code')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-all duration-200"
+          style={
             mobileTab === 'code'
-              ? 'bg-white dark:bg-[#1E222B] text-[#2A5C99] dark:text-[#89B4E8] shadow-sm'
-              : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
-          }`}
+              ? { backgroundColor: 'var(--nav-pill-bg)', color: 'var(--nav-pill-fg)' }
+              : { color: 'var(--text-muted)' }
+          }
         >
           <Code2 className="h-3.5 w-3.5" /> Khung Code
         </button>
       </div>
 
+      {/* Split Workspace */}
       <div className="flex flex-col lg:flex-row gap-5 items-start">
-      {/* Left: Statement (expands to 100% width when Code panel is collapsed on desktop) */}
-      <div
-        className={`${mobileTab === 'code' ? 'hidden lg:block' : 'block'} w-full ${
-          codeCollapsed ? 'lg:flex-1' : 'lg:w-1/2'
-        } min-w-0 space-y-5`}
-      >
-        <div className="border-b border-zinc-200 dark:border-zinc-800 pb-4">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs text-zinc-500">{problem.code}</span>
-                <DifficultyBadge difficulty={problem.difficulty} />
-              </div>
-              <h1 className="mt-1 text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-                {problem.title}
-              </h1>
-            </div>
-            {isStaff && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Link to={`/admin/problems/${problem.id}/edit`} className="noka-btn-secondary text-xs">
-                  <Settings className="h-3.5 w-3.5" /> Quản lý
-                </Link>
-                {canDeleteProblem && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(true)}
-                    title="Xóa vĩnh viễn bài tập"
-                    className="noka-btn-danger text-xs"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Xóa
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+        {/* Left: Technical Editorial Spec Sheet */}
+        <div
+          className={`${mobileTab === 'code' ? 'hidden lg:block' : 'block'} w-full ${
+            codeCollapsed ? 'lg:flex-1' : 'lg:w-1/2'
+          } min-w-0 space-y-5 transition-all duration-300 ease-swiss`}
+        >
+          <article className="noka-section p-5 sm:p-7 space-y-6">
+            <header
+              className="pb-5"
+              style={{
+                borderBottom: isClassic
+                  ? '1px solid var(--border)'
+                  : '2px solid var(--text-primary)',
+              }}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wider"
+                      style={{
+                        backgroundColor: 'var(--nav-pill-bg)',
+                        color: 'var(--nav-pill-fg)',
+                      }}
+                    >
+                      #{problem.code}
+                    </span>
+                    <DifficultyBadge difficulty={problem.difficulty} />
+                  </div>
+                  <h1 className="mt-2.5 font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+                    {problem.title}
+                  </h1>
+                </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-4 text-xs font-mono text-zinc-500 dark:text-zinc-400">
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5" /> {problem.time_limit_ms} ms
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Cpu className="h-3.5 w-3.5" /> {problem.memory_limit_mb} MB
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Award className="h-3.5 w-3.5" /> {problem.points} điểm
-            </span>
-          </div>
-
-          {problem.tags.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {problem.tags.map((t) => (
-                <span
-                  key={t}
-                  className="rounded bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-400"
-                >
-                  {t}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2">Đề bài</h2>
-            <MarkdownLatex content={problem.statement_md} />
-          </div>
-
-          {problem.input_description && (
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">Dữ liệu vào (Input)</h2>
-              <MarkdownLatex content={problem.input_description} />
-            </div>
-          )}
-
-          {problem.output_description && (
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">Dữ liệu ra (Output)</h2>
-              <MarkdownLatex content={problem.output_description} />
-            </div>
-          )}
-
-          {problem.constraints_md && (
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">Ràng buộc (Constraints)</h2>
-              <MarkdownLatex content={problem.constraints_md} />
-            </div>
-          )}
-
-          {displaySamples.length > 0 && (
-            <div className="space-y-4">
-              {displaySamples.map((sample, idx) => {
-                const inKey = `in-${idx}`;
-                const outKey = `out-${idx}`;
-                return (
-                  <div
-                    key={idx}
-                    className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-[#14171D]/60 p-3.5 space-y-3"
-                  >
-                    <div className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
-                      Ví dụ {idx + 1}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                            Input
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(inKey, sample.input)}
-                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-                          >
-                            {copiedKey === inKey ? (
-                              <>
-                                <Check className="h-3 w-3 text-[#1F6F45] dark:text-[#84CBA3]" /> Đã copy
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" /> Copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <pre className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101318] p-3 text-xs font-mono overflow-x-auto min-h-[44px]">
-                          {sample.input}
-                        </pre>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                            Output
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(outKey, sample.output)}
-                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-                          >
-                            {copiedKey === outKey ? (
-                              <>
-                                <Check className="h-3 w-3 text-[#1F6F45] dark:text-[#84CBA3]" /> Đã copy
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" /> Copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <pre className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101318] p-3 text-xs font-mono overflow-x-auto min-h-[44px]">
-                          {sample.output}
-                        </pre>
-                      </div>
-                    </div>
-
-                    {sample.explanation && sample.explanation.trim().length > 0 && (
-                      <div className="rounded-md border border-[#2A5C99]/15 dark:border-[#89B4E8]/20 bg-white/80 dark:bg-[#12151B] p-3 space-y-1.5">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#2A5C99] dark:text-[#89B4E8]">
-                          Giải thích Ví dụ {idx + 1}
-                        </h3>
-                        <MarkdownLatex content={sample.explanation} />
-                      </div>
+                {isStaff && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Link to={`/admin/problems/${problem.id}/edit`} className="noka-btn-secondary px-2.5 py-1.5 text-xs">
+                      <Settings className="h-3.5 w-3.5" /> Quản lý
+                    </Link>
+                    {canDeleteProblem && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        title="Xóa vĩnh viễn bài tập"
+                        className="noka-btn-danger px-2.5 py-1.5 text-xs"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Xóa
+                      </button>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {displaySamples.length === 0 && problem.explanation && problem.explanation.trim().length > 0 && (
-            <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#14171D] p-4 space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#2A5C99] dark:text-[#89B4E8]">
-                Giải thích
-              </h2>
-              <MarkdownLatex content={problem.explanation} />
-            </div>
-          )}
-        </section>
-
-        {problem.recent_submissions && problem.recent_submissions.length > 0 && (
-          <section className="pt-3 border-t border-zinc-200 dark:border-zinc-800">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-              Bài nộp gần đây của bạn
-            </h2>
-            <div className="noka-section overflow-hidden">
-              <table className="noka-table text-xs">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Ngôn ngữ</th>
-                    <th>Kết quả</th>
-                    <th className="text-right">Thời gian</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {problem.recent_submissions.map((s) => (
-                    <tr key={s.id}>
-                      <td className="font-mono">
-                        <Link to={`/submissions/${s.id}`} className="text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
-                          #{s.id}
-                        </Link>
-                      </td>
-                      <td className="font-mono">{s.language}</td>
-                      <td>
-                        <VerdictBadge verdict={s.verdict} />
-                      </td>
-                      <td className="text-right font-mono">{s.execution_time_ms} ms</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-      </div>
-
-      {/* Right: Monaco Editor & Judge Output (kept mounted in DOM when collapsed so code & undo history are preserved) */}
-      <div
-        className={`${mobileTab === 'statement' ? 'hidden' : 'block'} ${
-          codeCollapsed ? 'lg:hidden' : 'lg:block'
-        } w-full lg:w-1/2 min-w-0 space-y-3 lg:sticky lg:top-20`}
-      >
-        <div className="noka-section overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#15181E] px-3 py-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCodeCollapsed(true)}
-                title="Thu gọn khung code để mở rộng đề bài"
-                className="hidden lg:inline-flex items-center gap-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:border-[#2A5C99] hover:text-[#2A5C99] dark:hover:border-[#89B4E8] dark:hover:text-[#89B4E8] transition-colors"
-              >
-                <ChevronsRight className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">Thu gọn</span>
-              </button>
-              <select
-                value={language}
-                onChange={(e) => handleLanguageChange(e.target.value as LanguageId)}
-                className="noka-input w-auto py-1 text-xs font-mono"
-              >
-                <option value="cpp17">C++17 (GCC)</option>
-                <option value="cpp20">C++20 (GCC)</option>
-                <option value="python3">Python 3</option>
-              </select>
-              <span className="hidden sm:inline text-[11px] text-zinc-400">Tự động lưu nháp</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button onClick={handleRunSample} disabled={running || submitting} className="noka-btn-secondary text-xs">
-                <Play className="h-3.5 w-3.5" /> {running ? 'Đang chạy...' : 'Chạy thử'}
-              </button>
-              <button onClick={handleSubmit} disabled={submitting || running} className="noka-btn-primary text-xs">
-                <Send className="h-3.5 w-3.5" /> {submitting ? 'Đang nộp...' : 'Nộp bài'}
-              </button>
-            </div>
-          </div>
-
-          <Editor
-            height="460px"
-            language={language === 'python3' ? 'python' : 'cpp'}
-            theme={theme === 'dark' ? 'vs-dark' : 'light'}
-            value={code}
-            onChange={handleCodeChange}
-            options={{
-              fontFamily: 'JetBrains Mono, monospace',
-              fontSize: 13,
-              minimap: { enabled: false },
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-              tabSize: 4,
-              padding: { top: 12 },
-            }}
-          />
-        </div>
-
-        {sampleResult && (
-          <div className="noka-section p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Kết quả chạy thử Sample</span>
-              <div className="flex items-center gap-2 font-mono">
-                <VerdictBadge verdict={sampleResult.verdict} />
-                <span>{sampleResult.execution_time_ms} ms</span>
+                )}
               </div>
-            </div>
-            {sampleResult.compile_output && (
-              <pre className="rounded bg-[#FDF0F4] dark:bg-[#29151C] p-2.5 text-[#9B3558] dark:text-[#F1B4C8] overflow-x-auto">
-                {sampleResult.compile_output}
-              </pre>
-            )}
-            {sampleResult.stdout && (
-              <div>
-                <div className="text-zinc-500 mb-1">Output của bạn:</div>
-                <pre className="rounded bg-zinc-50 dark:bg-[#14171D] border border-zinc-200 dark:border-zinc-800 p-2 overflow-x-auto">
-                  {sampleResult.stdout}
-                </pre>
-              </div>
-            )}
-            {sampleResult.checker_message && (
-              <div className="text-zinc-500">{sampleResult.checker_message}</div>
-            )}
-          </div>
-        )}
 
-        {latestSub && (
-          <div className="noka-section p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-zinc-500">Submission #{latestSub.id}</span>
-                <VerdictBadge verdict={latestSub.verdict} />
-                <span className="font-mono">
-                  {latestSub.score}/{latestSub.max_score} điểm · {latestSub.execution_time_ms} ms
+              {/* Framed Machine Spec Labels */}
+              <div className="mt-4 flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[var(--text-primary)]">
+                  <span className="text-[var(--text-muted)]">TIME:</span>
+                  <strong>{problem.time_limit_ms}MS</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[var(--text-primary)]">
+                  <span className="text-[var(--text-muted)]">MEM:</span>
+                  <strong>{problem.memory_limit_mb}MB</strong>
+                </span>
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-semibold"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    borderColor: 'var(--accent)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <span className="opacity-75">PTS:</span>
+                  <strong>{problem.points}</strong>
                 </span>
               </div>
-              {latestSub.discarded_by_retention ? (
-                latestSub.kept_submission_id && (
-                  <Link
-                    to={`/submissions/${latestSub.kept_submission_id}`}
-                    className="font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline"
-                  >
-                    Xem bài điểm cao nhất (#{latestSub.kept_submission_id})
-                  </Link>
-                )
-              ) : (
-                <Link to={`/submissions/${latestSub.id}`} className="font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
-                  Xem chi tiết
-                </Link>
+
+              {problem.tags.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {problem.tags.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
               )}
+            </header>
+
+            <section className="space-y-6">
+              <div>
+                <h2 className="font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                  01 // ĐỀ BÀI
+                </h2>
+                <MarkdownLatex content={problem.statement_md} />
+              </div>
+
+              {problem.input_description && (
+                <div className="pt-1">
+                  <h2 className="font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    02 // DỮ LIỆU VÀO (INPUT)
+                  </h2>
+                  <MarkdownLatex content={problem.input_description} />
+                </div>
+              )}
+
+              {problem.output_description && (
+                <div className="pt-1">
+                  <h2 className="font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    03 // DỮ LIỆU RA (OUTPUT)
+                  </h2>
+                  <MarkdownLatex content={problem.output_description} />
+                </div>
+              )}
+
+              {problem.constraints_md && (
+                <div className="pt-1">
+                  <h2 className="font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    04 // RÀNG BUỘC (CONSTRAINTS)
+                  </h2>
+                  <MarkdownLatex content={problem.constraints_md} />
+                </div>
+              )}
+
+              {/* Sample Input / Output with Local Color Switcher (Trắng | Đen | Theo giao diện) */}
+              {displaySamples.length > 0 && (
+                <div className="space-y-4 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                      05 // VÍ DỤ INPUT / OUTPUT
+                    </span>
+                    <SurfaceModeToggle
+                      value={sampleSurfaceMode}
+                      onChange={handleSampleSurfaceChange}
+                      labelPrefix="Màu nền khối Ví dụ"
+                    />
+                  </div>
+
+                  {displaySamples.map((sample, idx) => {
+                    const inKey = `in-${idx}`;
+                    const outKey = `out-${idx}`;
+                    const sampleNum = String(idx + 1).padStart(2, '0');
+                    const blockShellClass = sampleIsDark
+                      ? 'overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-100'
+                      : 'overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-slate-900';
+                    const blockHeaderClass = sampleIsDark
+                      ? 'flex items-center justify-between border-b border-zinc-800 bg-zinc-900/90 px-3 py-2'
+                      : 'flex items-center justify-between border-b border-slate-200 bg-slate-100/90 px-3 py-2';
+                    const labelTextClass = sampleIsDark
+                      ? 'font-mono text-[10px] font-semibold uppercase tracking-widest text-zinc-400'
+                      : 'font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-600';
+                    const copyIdleClass = sampleIsDark
+                      ? 'border-zinc-700 bg-zinc-800 text-zinc-200 hover:border-zinc-500 hover:text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-950';
+
+                    return (
+                      <div key={idx} className="space-y-3">
+                        <div className="font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--text-primary)]">
+                          VÍ DỤ #{sampleNum}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {/* Sample INPUT */}
+                          <div className={blockShellClass}>
+                            <div className={blockHeaderClass}>
+                              <div className="flex items-center gap-2">
+                                <span className="flex items-center gap-1" aria-hidden="true">
+                                  <span
+                                    className={`h-2 w-2 rounded-full ${
+                                      sampleIsDark ? 'bg-zinc-700' : 'bg-slate-300'
+                                    }`}
+                                  />
+                                  <span
+                                    className={`h-2 w-2 rounded-full ${
+                                      sampleIsDark ? 'bg-zinc-600' : 'bg-slate-400'
+                                    }`}
+                                  />
+                                  <span
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: 'var(--accent)' }}
+                                  />
+                                </span>
+                                <span className={labelTextClass}>SAMPLE_{sampleNum}.IN</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(inKey, sample.input)}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-all duration-200 ${
+                                  copiedKey === inKey
+                                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                    : copyIdleClass
+                                }`}
+                              >
+                                {copiedKey === inKey ? (
+                                  <>
+                                    <Check className="h-3 w-3" /> COPIED
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" /> COPY
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <pre className="p-3.5 text-xs font-mono overflow-x-auto min-h-[48px] leading-relaxed">
+                              {sample.input}
+                            </pre>
+                          </div>
+
+                          {/* Sample OUTPUT */}
+                          <div className={blockShellClass}>
+                            <div className={blockHeaderClass}>
+                              <div className="flex items-center gap-2">
+                                <span className="flex items-center gap-1" aria-hidden="true">
+                                  <span
+                                    className={`h-2 w-2 rounded-full ${
+                                      sampleIsDark ? 'bg-zinc-700' : 'bg-slate-300'
+                                    }`}
+                                  />
+                                  <span
+                                    className={`h-2 w-2 rounded-full ${
+                                      sampleIsDark ? 'bg-zinc-600' : 'bg-slate-400'
+                                    }`}
+                                  />
+                                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                </span>
+                                <span className={labelTextClass}>SAMPLE_{sampleNum}.OUT</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(outKey, sample.output)}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-all duration-200 ${
+                                  copiedKey === outKey
+                                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                    : copyIdleClass
+                                }`}
+                              >
+                                {copiedKey === outKey ? (
+                                  <>
+                                    <Check className="h-3 w-3" /> COPIED
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" /> COPY
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <pre className="p-3.5 text-xs font-mono overflow-x-auto min-h-[48px] leading-relaxed">
+                              {sample.output}
+                            </pre>
+                          </div>
+                        </div>
+
+                        {/* Technical Note Explanation Callout */}
+                        {sample.explanation && sample.explanation.trim().length > 0 && (
+                          <div
+                            className="rounded-r-xl border-l-4 p-4 space-y-1.5"
+                            style={{
+                              borderLeftColor: 'var(--accent)',
+                              backgroundColor: 'var(--bg-subtle)',
+                            }}
+                          >
+                            <h3
+                              className="font-mono text-[11px] font-bold uppercase tracking-widest"
+                              style={{ color: 'var(--accent)' }}
+                            >
+                              NOTE // GIẢI THÍCH VÍ DỤ #{sampleNum}
+                            </h3>
+                            <MarkdownLatex content={sample.explanation} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {displaySamples.length === 0 && problem.explanation && problem.explanation.trim().length > 0 && (
+                <div
+                  className="rounded-r-xl border-l-4 p-4 space-y-1.5"
+                  style={{
+                    borderLeftColor: 'var(--accent)',
+                    backgroundColor: 'var(--bg-subtle)',
+                  }}
+                >
+                  <h2
+                    className="font-mono text-[11px] font-bold uppercase tracking-widest"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    NOTE // GIẢI THÍCH
+                  </h2>
+                  <MarkdownLatex content={problem.explanation} />
+                </div>
+              )}
+            </section>
+          </article>
+
+          {problem.recent_submissions && problem.recent_submissions.length > 0 && (
+            <section className="space-y-2.5">
+              <h2 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
+                BÀI NỘP GẦN ĐÂY CỦA BẠN
+              </h2>
+              <div className="noka-section overflow-hidden">
+                <table className="noka-table text-xs">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Ngôn ngữ</th>
+                      <th>Kết quả</th>
+                      <th className="text-right">Thời gian</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {problem.recent_submissions.map((s) => (
+                      <tr key={s.id}>
+                        <td className="font-mono">
+                          <Link
+                            to={`/submissions/${s.id}`}
+                            className="font-bold hover:underline"
+                            style={{ color: 'var(--accent)' }}
+                          >
+                            #{s.id}
+                          </Link>
+                        </td>
+                        <td className="font-mono text-[var(--text-muted)]">{s.language}</td>
+                        <td>
+                          <VerdictBadge verdict={s.verdict} />
+                        </td>
+                        <td className="text-right font-mono text-[var(--text-muted)]">
+                          {s.execution_time_ms} ms
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Right: Code Editor Studio with Local Color Switcher (Trắng | Đen | Theo giao diện) */}
+        <div
+          className={`${mobileTab === 'statement' ? 'hidden' : 'block'} ${
+            codeCollapsed ? 'lg:hidden' : 'lg:block'
+          } w-full lg:w-1/2 min-w-0 space-y-3.5 lg:sticky lg:top-24 transition-all duration-300 ease-swiss`}
+        >
+          <div
+            className={`overflow-hidden rounded-2xl border transition-colors duration-200 ${
+              editorIsDark
+                ? 'border-zinc-800 bg-zinc-950 text-zinc-100 shadow-[0_14px_38px_rgba(9,9,11,0.14)] dark:shadow-none'
+                : 'border-slate-200 bg-white text-slate-900 shadow-sm'
+            }`}
+          >
+            {/* Editor Toolbar Header */}
+            <div
+              className={`space-y-2 border-b px-3.5 py-2.5 ${
+                editorIsDark
+                  ? 'border-zinc-800 bg-zinc-950'
+                  : 'border-slate-200 bg-slate-50/90'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCodeCollapsed(true)}
+                    title="Thu gọn khung code để mở rộng đề bài"
+                    className={`hidden lg:inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] font-medium transition-colors ${
+                      editorIsDark
+                        ? 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-950'
+                    }`}
+                  >
+                    <ChevronsRight className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Thu gọn</span>
+                  </button>
+                  <select
+                    value={language}
+                    onChange={(e) => handleLanguageChange(e.target.value as LanguageId)}
+                    className={`rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold focus:outline-none transition-colors ${
+                      editorIsDark
+                        ? 'border-zinc-800 bg-zinc-900 text-stone-100 focus:border-orange-500'
+                        : 'border-slate-200 bg-white text-slate-900 focus:border-slate-900'
+                    }`}
+                  >
+                    <option value="cpp17">C++17 (GCC)</option>
+                    <option value="cpp20">C++20 (GCC)</option>
+                    <option value="python3">Python 3</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleRunSample}
+                    disabled={running || submitting}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border active:scale-[0.98] px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider transition-all duration-200 disabled:opacity-50 ${
+                      editorIsDark
+                        ? 'border-zinc-700 bg-zinc-900 hover:border-zinc-500 hover:bg-zinc-800 text-stone-200'
+                        : 'border-slate-300 bg-white hover:border-slate-900 hover:bg-slate-50 text-slate-800'
+                    }`}
+                  >
+                    <Play className="h-3.5 w-3.5 text-emerald-500" />
+                    {running ? 'RUNNING...' : 'CHẠY THỬ'}
+                  </button>
+                  <button
+                    onClick={handleSubmit}
+                    disabled={submitting || running}
+                    className="noka-btn-primary py-1.5 px-4 font-mono text-xs font-semibold uppercase tracking-wider"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {submitting ? 'JUDGING...' : 'NỘP BÀI'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Editor Local Color Switcher Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-dashed border-black/10 dark:border-white/10">
+                <span
+                  className={`font-mono text-[10px] uppercase tracking-widest ${
+                    editorIsDark ? 'text-zinc-500' : 'text-slate-400'
+                  }`}
+                >
+                  AUTO-SAVE · EDITOR THEME
+                </span>
+                <SurfaceModeToggle
+                  value={editorSurfaceMode}
+                  onChange={handleEditorSurfaceChange}
+                  darkContainer={editorIsDark}
+                  labelPrefix="Màu nền Khung Code"
+                />
+              </div>
             </div>
-            {latestSub.compile_output && (
-              <pre className="rounded bg-[#FDF0F4] dark:bg-[#29151C] p-2.5 text-[#9B3558] dark:text-[#F1B4C8] overflow-x-auto whitespace-pre-wrap">
-                {latestSub.compile_output}
-              </pre>
-            )}
-            {latestSub.discarded_by_retention && (
-              <div className="rounded border border-amber-300/70 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200">
-                Chế độ <strong>Lưu lần điểm cao nhất</strong>: Hệ thống giữ lại bài nộp #{latestSub.kept_submission_id} ({latestSub.kept_score} điểm — {latestSub.kept_verdict}) và tự động xóa lần nộp điểm thấp hơn này để tiết kiệm dung lượng.
+
+            {isJudgingActive && (
+              <div
+                className={`px-3.5 py-1.5 border-b ${
+                  editorIsDark
+                    ? 'bg-zinc-950 border-zinc-800/80'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="noka-shimmer-bar" />
               </div>
             )}
-          </div>
-        )}
-      </div>
 
-      {/* Collapsed Code Editor Rail on Desktop */}
-      {codeCollapsed && (
-        <button
-          type="button"
-          onClick={() => setCodeCollapsed(false)}
-          title="Mở lại khung soạn thảo code"
-          className="hidden lg:flex flex-col items-center gap-3 sticky top-20 w-10 shrink-0 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#15181E] py-3.5 px-1.5 text-zinc-600 dark:text-zinc-300 hover:border-[#2A5C99] hover:text-[#2A5C99] dark:hover:border-[#89B4E8] dark:hover:text-[#89B4E8] transition-colors shadow-sm"
-        >
-          <ChevronsLeft className="h-4 w-4 shrink-0 text-[#2A5C99] dark:text-[#89B4E8]" />
-          <span className="text-xs font-medium tracking-wide [writing-mode:vertical-rl] rotate-180 select-none">
-            Mở khung code
-          </span>
-        </button>
-      )}
+            <Editor
+              height="470px"
+              language={language === 'python3' ? 'python' : 'cpp'}
+              theme={editorIsDark ? 'vs-dark' : 'light'}
+              value={code}
+              onChange={handleCodeChange}
+              options={{
+                fontFamily: 'JetBrains Mono, monospace',
+                fontSize: 13,
+                lineHeight: 21,
+                minimap: { enabled: false },
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                tabSize: 4,
+                padding: { top: 14 },
+              }}
+            />
+          </div>
+
+          {/* Sample Run Feedback Panel */}
+          {sampleResult && (
+            <div
+              className={`rounded-2xl border p-4 space-y-2.5 text-xs animate-fade-in ${
+                editorIsDark
+                  ? 'border-zinc-800 bg-zinc-950 text-zinc-100'
+                  : 'border-slate-200 bg-white text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${
+                    editorIsDark ? 'text-zinc-400' : 'text-slate-500'
+                  }`}
+                >
+                  <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                  SAMPLE RUN OUTPUT
+                </span>
+                <div className="flex items-center gap-2 font-mono">
+                  <VerdictBadge verdict={sampleResult.verdict} />
+                  <span className={editorIsDark ? 'text-zinc-400' : 'text-slate-500'}>
+                    {sampleResult.execution_time_ms} ms
+                  </span>
+                </div>
+              </div>
+              {sampleResult.compile_output && (
+                <pre
+                  className={`rounded-xl border p-3 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap leading-relaxed ${
+                    editorIsDark
+                      ? 'border-rose-500/30 bg-rose-950/35 text-rose-200'
+                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  {sampleResult.compile_output}
+                </pre>
+              )}
+              {sampleResult.stdout && (
+                <div className="space-y-1">
+                  <div
+                    className={`font-mono text-[10px] uppercase tracking-widest ${
+                      editorIsDark ? 'text-zinc-500' : 'text-slate-500'
+                    }`}
+                  >
+                    STDOUT
+                  </div>
+                  <pre
+                    className={`rounded-xl border p-3 font-mono overflow-x-auto ${
+                      editorIsDark
+                        ? 'border-zinc-800 bg-zinc-900 text-stone-100'
+                        : 'border-slate-200 bg-slate-50 text-slate-900'
+                    }`}
+                  >
+                    {sampleResult.stdout}
+                  </pre>
+                </div>
+              )}
+              {sampleResult.checker_message && (
+                <div className={`font-mono text-[11px] ${editorIsDark ? 'text-zinc-400' : 'text-slate-500'}`}>
+                  {sampleResult.checker_message}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Judge Result & Technical Square Test Matrix */}
+          {latestSub && (
+            <div
+              className={`rounded-2xl border p-4 space-y-3.5 text-xs animate-fade-in ${
+                editorIsDark
+                  ? 'border-zinc-800 bg-zinc-950 text-zinc-100'
+                  : 'border-slate-200 bg-white text-slate-900'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className={`font-mono font-bold ${editorIsDark ? 'text-zinc-400' : 'text-slate-500'}`}>
+                    SUB #{latestSub.id}
+                  </span>
+                  <VerdictBadge verdict={latestSub.verdict} />
+                  <span className="font-mono">
+                    <strong>{latestSub.score}</strong>/{latestSub.max_score} PTS · {latestSub.execution_time_ms}ms
+                  </span>
+                </div>
+                {latestSub.discarded_by_retention ? (
+                  latestSub.kept_submission_id && (
+                    <Link
+                      to={`/submissions/${latestSub.kept_submission_id}`}
+                      className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider hover:underline"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      BEST (#{latestSub.kept_submission_id})
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  )
+                ) : (
+                  <Link
+                    to={`/submissions/${latestSub.id}`}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider hover:underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    CHI TIẾT
+                    <ExternalLink className="h-3 w-3" />
+                  </Link>
+                )}
+              </div>
+
+              {latestSub.status !== 'COMPLETED' && <div className="noka-shimmer-bar" />}
+
+              {/* Technical Square Test Matrix Grid */}
+              {Array.isArray(latestSub.results) && latestSub.results.length > 0 && (
+                <div
+                  className={`space-y-2 border-t pt-3 ${
+                    editorIsDark ? 'border-zinc-800' : 'border-slate-200'
+                  }`}
+                >
+                  <div
+                    className={`flex items-center justify-between font-mono text-[10px] uppercase tracking-widest ${
+                      editorIsDark ? 'text-zinc-400' : 'text-slate-500'
+                    }`}
+                  >
+                    <span>TEST MATRIX</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                      {latestSub.results.filter((r: any) => (r.verdict || '').toUpperCase() === 'AC').length}/
+                      {latestSub.results.length} PASSED
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-6 gap-2 max-h-52 overflow-y-auto pr-0.5">
+                    {latestSub.results.map((r: any, idx: number) => {
+                      const style = getTestMatrixCellStyle(r.verdict, editorIsDark);
+                      return (
+                        <div
+                          key={r.id || idx}
+                          title={`${r.testcase_name || `Test #${idx + 1}`}: ${r.verdict} (${r.execution_time_ms} ms, ${r.memory_kb} KB)${r.checker_message ? ` — ${r.checker_message}` : ''}`}
+                          className={`rounded-lg border p-2 font-mono text-center flex flex-col items-center justify-center transition-transform duration-150 hover:scale-[1.03] ${style.box}`}
+                        >
+                          <span className="text-[9px] uppercase tracking-wider opacity-70">
+                            #{String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span className={`text-xs font-bold leading-tight mt-0.5 ${style.code}`}>
+                            {r.verdict}
+                          </span>
+                          <span className="text-[9px] opacity-75 mt-0.5">
+                            {r.execution_time_ms ?? 0}ms
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {latestSub.compile_output && (
+                <div className="space-y-1.5">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose-500">
+                    COMPILER OUTPUT
+                  </div>
+                  <pre
+                    className={`rounded-xl border p-3 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap leading-relaxed ${
+                      editorIsDark
+                        ? 'border-rose-500/30 bg-rose-950/35 text-rose-200'
+                        : 'border-rose-200 bg-rose-50 text-rose-800'
+                    }`}
+                  >
+                    {latestSub.compile_output}
+                  </pre>
+                </div>
+              )}
+
+              {latestSub.discarded_by_retention && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-[11px] leading-relaxed ${
+                    editorIsDark
+                      ? 'border-amber-500/35 bg-amber-950/35 text-amber-200'
+                      : 'border-amber-300 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  Chế độ <strong>Lưu lần điểm cao nhất</strong>: Hệ thống giữ lại bài nộp #{latestSub.kept_submission_id} ({latestSub.kept_score} điểm — {latestSub.kept_verdict}) và tự động xóa lần nộp điểm thấp hơn này để tiết kiệm dung lượng.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Collapsed Code Editor Rail on Desktop */}
+        {codeCollapsed && (
+          <button
+            type="button"
+            onClick={() => setCodeCollapsed(false)}
+            title="Mở lại khung soạn thảo code"
+            className="hidden lg:flex flex-col items-center gap-3 sticky top-24 w-11 shrink-0 rounded-2xl border py-4 px-1.5 transition-all duration-200"
+            style={{
+              backgroundColor: 'var(--nav-pill-bg)',
+              color: 'var(--nav-pill-fg)',
+              borderColor: 'var(--border)',
+            }}
+          >
+            <ChevronsLeft className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-widest [writing-mode:vertical-rl] rotate-180 select-none">
+              MỞ CODE STUDIO
+            </span>
+          </button>
+        )}
       </div>
 
       <DeleteProblemConfirmDialog

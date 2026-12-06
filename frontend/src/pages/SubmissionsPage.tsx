@@ -128,8 +128,15 @@ export const SubmissionsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">Lịch sử nộp bài</h1>
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-zinc-950 dark:border-zinc-800 pb-4">
+        <div className="space-y-1">
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-stone-500 dark:text-zinc-400">
+            LOG // SUBMISSIONS STREAM
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-stone-50">
+            Lịch sử nộp bài
+          </h1>
+        </div>
         <div className="flex items-center gap-2">
           {isStaff && (
             <button onClick={openBulkModal} className="noka-btn-danger text-xs">
@@ -152,33 +159,35 @@ export const SubmissionsPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-        <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="Lọc theo username..."
-          className="noka-input"
-        />
-        <input
-          value={problemCode}
-          onChange={(e) => setProblemCode(e.target.value)}
-          placeholder="Lọc theo mã bài (VD: NK0001)..."
-          className="noka-input"
-        />
-        <select value={language} onChange={(e) => setLanguage(e.target.value)} className="noka-input">
-          <option value="">Tất cả ngôn ngữ</option>
-          <option value="cpp17">C++17</option>
-          <option value="cpp20">C++20</option>
-          <option value="python3">Python 3</option>
-        </select>
-        <select value={verdict} onChange={(e) => setVerdict(e.target.value)} className="noka-input">
-          <option value="">Tất cả verdict</option>
-          {['AC', 'WA', 'TLE', 'MLE', 'RE', 'CE', 'OLE', 'PENDING'].map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </select>
+      <div className="noka-section p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Lọc theo username..."
+            className="noka-input h-10"
+          />
+          <input
+            value={problemCode}
+            onChange={(e) => setProblemCode(e.target.value)}
+            placeholder="Lọc theo mã bài (VD: NK0001)..."
+            className="noka-input h-10"
+          />
+          <select value={language} onChange={(e) => setLanguage(e.target.value)} className="noka-input h-10">
+            <option value="">Tất cả ngôn ngữ</option>
+            <option value="cpp17">C++17</option>
+            <option value="cpp20">C++20</option>
+            <option value="python3">Python 3</option>
+          </select>
+          <select value={verdict} onChange={(e) => setVerdict(e.target.value)} className="noka-input h-10">
+            <option value="">Tất cả verdict</option>
+            {['AC', 'WA', 'TLE', 'MLE', 'RE', 'CE', 'OLE', 'PENDING'].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="noka-section overflow-x-auto">
@@ -214,7 +223,7 @@ export const SubmissionsPage: React.FC = () => {
                         <Lock className="h-3 w-3" /> #{s.id}
                       </span>
                     ) : (
-                      <Link to={`/submissions/${s.id}`} className="text-[#2A5C99] dark:text-[#89B4E8] hover:underline">
+                      <Link to={`/submissions/${s.id}`} className="font-bold text-orange-600 dark:text-orange-400 hover:underline">
                         #{s.id}
                       </Link>
                     )}
@@ -283,8 +292,8 @@ export const SubmissionsPage: React.FC = () => {
 
       {/* Admin / Teacher Bulk Delete Modal */}
       {bulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="w-full max-w-lg rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] p-5 shadow-lg space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
+          <div className="animate-scale-in w-full max-w-lg rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#111114] p-5 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
@@ -312,8 +321,8 @@ export const SubmissionsPage: React.FC = () => {
                 onClick={() => setBulkMode('filtered')}
                 className={`rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors ${
                   bulkMode === 'filtered'
-                    ? 'border-[#2A5C99] bg-[#2A5C99]/[0.07] text-[#2A5C99] dark:border-[#89B4E8] dark:bg-[#89B4E8]/15 dark:text-[#A7C8F0]'
-                    : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                    ? 'border-orange-600 bg-orange-50/70 text-orange-700 dark:border-orange-500 dark:bg-orange-950/35 dark:text-orange-300'
+                    : 'border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-400'
                 }`}
               >
                 Xóa theo bài tập / học sinh
@@ -497,7 +506,7 @@ export const SubmissionDetailPage: React.FC = () => {
                   ? `/problems/${sub.problem_code}?contest_id=${sub.contest_id}`
                   : `/problems/${sub.problem_code}`
               }
-              className="text-[#2A5C99] dark:text-[#89B4E8] hover:underline"
+              className="font-semibold text-orange-600 dark:text-orange-400 hover:underline"
             >
               {sub.problem_code} ({sub.problem_title})
             </Link>{' '}
@@ -519,11 +528,11 @@ export const SubmissionDetailPage: React.FC = () => {
       </div>
 
       {sub.compile_output && (
-        <div className="noka-section p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9B3558] dark:text-[#F1B4C8] mb-2">
+        <div className="noka-section p-4 border-rose-200/80 dark:border-rose-900/60">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300 mb-2">
             Thông báo biên dịch (Compiler Output)
           </h2>
-          <pre className="text-xs overflow-x-auto whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
+          <pre className="rounded-lg bg-rose-50/70 dark:bg-rose-950/30 p-3 text-xs font-mono overflow-x-auto whitespace-pre-wrap text-rose-800 dark:text-rose-200">
             {sub.compile_output}
           </pre>
         </div>
@@ -558,11 +567,11 @@ export const SubmissionDetailPage: React.FC = () => {
         </div>
       )}
 
-      <div className="noka-section overflow-hidden">
-        <div className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#15181E] px-3.5 py-2 text-xs font-semibold text-zinc-500">
-          Mã nguồn ({sub.language})
+      <div className="noka-dark-panel overflow-hidden">
+        <div className="border-b border-zinc-800 bg-zinc-900/90 px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+          SOURCE CODE // {sub.language}
         </div>
-        <pre className="p-4 text-xs overflow-x-auto bg-white dark:bg-[#12151B]">
+        <pre className="p-4 text-xs font-mono overflow-x-auto bg-[#09090B] text-stone-100 leading-relaxed">
           <code>{sub.source_code}</code>
         </pre>
       </div>

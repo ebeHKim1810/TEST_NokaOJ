@@ -1,13 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Ban,
+  CheckCircle2,
   Database,
+  Flower2,
   HardDrive,
   KeyRound,
+  Layout,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Snowflake,
+  Sparkles,
+  Sun,
   Trash2,
   UserCheck,
   UserPlus,
@@ -15,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { useApp } from '../stores/AppContext';
+import { AMBIENT_EFFECTS, AmbientEffect, UiMode, useApp } from '../stores/AppContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EditUserModal } from '../components/EditUserModal';
 import { PasswordInput } from '../components/PasswordInput';
@@ -83,6 +90,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     loadingAuth,
     isAdmin,
     isStaff,
+    uiMode,
+    setUiMode,
+    defaultAmbientEffect,
+    setDefaultAmbientEffect,
     toast,
     refreshPublicConfig,
     refreshUser,
@@ -101,6 +112,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | Role>('all');
   const [settings, setSettings] = useState<Record<string, string>>({});
+  const [selectedUiMode, setSelectedUiMode] = useState<UiMode>(uiMode);
+  const [selectedAmbientEffect, setSelectedAmbientEffect] =
+    useState<AmbientEffect>(defaultAmbientEffect);
+  const [savingUiMode, setSavingUiMode] = useState(false);
   const [logs, setLogs] = useState<any[]>([]);
   const [newUser, setNewUser] = useState({
     username: '',
@@ -171,7 +186,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       })
       .finally(() => setLoadingUsers(false));
     if (isAdmin) {
-      api.getAdminSettings().then((r) => setSettings(r.settings || {})).catch(() => {});
+      api
+        .getAdminSettings()
+        .then((r) => {
+          const kv = r.settings || {};
+          setSettings(kv);
+          if (kv.ui_mode === 'classic' || kv.ui_mode === 'vip') {
+            setSelectedUiMode(kv.ui_mode);
+          }
+          if (
+            kv.ambient_effect === 'none' ||
+            kv.ambient_effect === 'snow' ||
+            kv.ambient_effect === 'sakura' ||
+            kv.ambient_effect === 'apricot' ||
+            kv.ambient_effect === 'stardust'
+          ) {
+            setSelectedAmbientEffect(kv.ambient_effect);
+          }
+        })
+        .catch(() => {});
       api.listAuditLogs().then((r) => setLogs(r.items || [])).catch(() => {});
     }
   }, [isAdmin, isStaff]);
@@ -291,16 +324,221 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
+  const handleSaveUiMode = async (
+    modeToSave: UiMode = selectedUiMode,
+    effectToSave: AmbientEffect = selectedAmbientEffect
+  ) => {
+    setSavingUiMode(true);
+    try {
+      try {
+        await api.updateUiTheme({
+          ui_mode: modeToSave,
+          ambient_effect: effectToSave,
+        });
+      } catch {
+        // Fallback to general /admin/settings endpoint when previewing against an older backend
+        await api.updateAdminSettings({
+          ...settings,
+          ui_mode: modeToSave,
+          ambient_effect: effectToSave,
+        });
+      }
+      setSelectedUiMode(modeToSave);
+      setSelectedAmbientEffect(effectToSave);
+      setUiMode(modeToSave);
+      setDefaultAmbientEffect(effectToSave);
+      setSettings((prev) => ({
+        ...prev,
+        ui_mode: modeToSave,
+        ambient_effect: effectToSave,
+      }));
+      await refreshPublicConfig();
+      const effectName =
+        AMBIENT_EFFECTS.find((e) => e.id === effectToSave)?.name || effectToSave;
+      toast(
+        `Đã lưu giao diện ${modeToSave === 'vip' ? 'VIP Pro' : 'Tiêu chuẩn (Main)'} · Hiệu ứng mặc định: ${effectName}.`,
+        'success'
+      );
+    } catch (err: any) {
+      toast(err.message || 'Không thể lưu cấu hình giao diện hệ thống.', 'error');
+    } finally {
+      setSavingUiMode(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.updateAdminSettings(settings);
+      const nextSettings = {
+        ...settings,
+        ui_mode: selectedUiMode,
+        ambient_effect: selectedAmbientEffect,
+      };
+      await api.updateAdminSettings(nextSettings);
+      setUiMode(selectedUiMode);
+      setDefaultAmbientEffect(selectedAmbientEffect);
       await refreshPublicConfig();
       toast('Đã cập nhật cấu hình hệ thống.', 'success');
     } catch (err: any) {
       toast(err.message, 'error');
     }
   };
+
+  const ambientIconMap: Record<AmbientEffect, React.FC<{ className?: string }>> = {
+    none: Ban,
+    snow: Snowflake,
+    sakura: Flower2,
+    apricot: Sun,
+    stardust: Sparkles,
+  };
+
+  const renderGlobalUiSettingsCard = () => (
+    <div className="noka-section p-5 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
+            Chế độ Giao diện & Hiệu ứng Nền Hệ thống
+          </h2>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            Áp dụng mặc định cho toàn bộ người dùng truy cập trang web.
+          </p>
+        </div>
+        <span
+          className="rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider"
+          style={{
+            backgroundColor: 'var(--accent-soft)',
+            borderColor: 'var(--accent)',
+            color: 'var(--accent)',
+          }}
+        >
+          {uiMode === 'vip' ? 'VIP PRO' : 'TIÊU CHUẨN (MAIN)'}
+        </span>
+      </div>
+
+      {/* 1. Global UI Mode */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => setSelectedUiMode('vip')}
+          className="rounded-xl border p-4 text-left transition-all duration-200"
+          style={
+            selectedUiMode === 'vip'
+              ? {
+                  borderColor: 'var(--accent)',
+                  backgroundColor: 'var(--accent-soft)',
+                  boxShadow: '0 0 0 1px var(--accent)',
+                }
+              : { borderColor: 'var(--border)', backgroundColor: 'var(--bg-surface)' }
+          }
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <span className="font-display text-sm font-bold text-[var(--text-primary)]">
+                Giao diện VIP Pro (Hiện đại / Bento & Đa gam màu)
+              </span>
+            </div>
+            {selectedUiMode === 'vip' && (
+              <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
+            )}
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--text-muted)] leading-relaxed">
+            Phong cách Swiss-Tech sắc sảo: Floating Command Navbar, Trang chủ Bento Grid 12 cột, 6 gam màu nghệ thuật & Pro Studio Workspace.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedUiMode('classic')}
+          className="rounded-xl border p-4 text-left transition-all duration-200"
+          style={
+            selectedUiMode === 'classic'
+              ? {
+                  borderColor: 'var(--accent)',
+                  backgroundColor: 'var(--accent-soft)',
+                  boxShadow: '0 0 0 1px var(--accent)',
+                }
+              : { borderColor: 'var(--border)', backgroundColor: 'var(--bg-surface)' }
+          }
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layout className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+              <span className="font-display text-sm font-bold text-[var(--text-primary)]">
+                Giao diện Tiêu chuẩn (Giao diện gốc như Main)
+              </span>
+            </div>
+            {selectedUiMode === 'classic' && (
+              <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
+            )}
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--text-muted)] leading-relaxed">
+            Bố cục truyền thống gọn nhẹ, màu xanh học thuật tiêu chuẩn tương tự nhánh main trước khi nâng cấp.
+          </p>
+        </button>
+      </div>
+
+      {/* 2. Default Ambient Falling Effect */}
+      <div className="space-y-2.5 border-t border-[var(--border)] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold text-[var(--text-primary)]">
+              Hiệu ứng nền mặc định (Ambient Effects)
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Bật đồng loạt cho cả lớp vào các dịp đặc biệt (học sinh vẫn có thể tự tắt/đổi riêng trên máy cá nhân).
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+          {AMBIENT_EFFECTS.map((opt) => {
+            const Icon = ambientIconMap[opt.id];
+            const active = selectedAmbientEffect === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSelectedAmbientEffect(opt.id)}
+                className="flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-all duration-150"
+                style={
+                  active
+                    ? {
+                        borderColor: 'var(--accent)',
+                        backgroundColor: 'var(--accent-soft)',
+                        boxShadow: '0 0 0 1px var(--accent)',
+                      }
+                    : { borderColor: 'var(--border)', backgroundColor: 'var(--bg-surface)' }
+                }
+              >
+                <span
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]"
+                  style={{ color: opt.id === 'none' ? 'var(--text-muted)' : opt.swatch }}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="text-xs font-semibold text-[var(--text-primary)] leading-tight">
+                  {opt.name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex justify-end pt-1">
+        <button
+          type="button"
+          disabled={savingUiMode}
+          onClick={() => handleSaveUiMode(selectedUiMode, selectedAmbientEffect)}
+          className="noka-btn-primary text-xs font-semibold"
+        >
+          <Save className="h-3.5 w-3.5" />
+          {savingUiMode ? 'Đang áp dụng...' : 'Lưu cài đặt giao diện & hiệu ứng'}
+        </button>
+      </div>
+    </div>
+  );
 
   if (!loadingAuth && !isStaff) {
     return (
@@ -322,16 +560,21 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">
-          {tab === 'users' ? 'Quản lý người dùng' : 'Quản trị hệ thống'}
-        </h1>
-        <Link to="/admin/problems/new" className="noka-btn-primary text-xs">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-zinc-950 dark:border-zinc-800 pb-4">
+        <div className="space-y-1">
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-stone-500 dark:text-zinc-400">
+            CONSOLE // ADMINISTRATION
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-stone-50">
+            {tab === 'users' ? 'Quản lý người dùng' : 'Quản trị hệ thống'}
+          </h1>
+        </div>
+        <Link to="/admin/problems/new" className="noka-btn-primary font-mono text-xs uppercase tracking-wider font-semibold">
           <Plus className="h-3.5 w-3.5" /> Tạo bài tập mới
         </Link>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="flex flex-wrap gap-1 border-b border-stone-200 dark:border-zinc-800">
         {[
           { id: 'overview' as AdminTab, label: 'Tổng quan' },
           { id: 'users' as AdminTab, label: `Quản lý người dùng (${users.length})` },
@@ -345,11 +588,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           <button
             key={t.id}
             onClick={() => handleSelectTab(t.id)}
-            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+            className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-200"
+            style={
               tab === t.id
-                ? 'border-[#2A5C99] text-[#2A5C99] dark:border-[#89B4E8] dark:text-[#89B4E8]'
-                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
-            }`}
+                ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
+                : { borderColor: 'transparent', color: 'var(--text-muted)' }
+            }
           >
             {t.label}
           </button>
@@ -375,12 +619,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Card 1: Neon PostgreSQL */}
-                <div className="noka-section p-4 space-y-3">
+                <div className="noka-section p-5 space-y-3.5 transition-all duration-200 ease-swiss hover:border-zinc-950/30 dark:hover:border-zinc-600">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[#EBF3FC] dark:bg-[#89B4E8]/15 text-[#2A5C99] dark:text-[#89B4E8] shrink-0">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-950 dark:bg-orange-600 text-white shrink-0">
                         <Database className="h-4.5 w-4.5" />
                       </span>
                       <div>
@@ -444,10 +688,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 </div>
 
                 {/* Card 2: Cloudflare R2 */}
-                <div className="noka-section p-4 space-y-3">
+                <div className="noka-section p-5 space-y-3.5 transition-all duration-200 ease-swiss hover:border-zinc-950/30 dark:hover:border-zinc-600">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 shrink-0">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-600 text-white shrink-0">
                         <HardDrive className="h-4.5 w-4.5" />
                       </span>
                       <div>
@@ -521,6 +765,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </div>
           )}
 
+          {isAdmin && renderGlobalUiSettingsCard()}
+
           {stats && (
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {[
@@ -530,9 +776,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 { label: 'Kỳ thi', value: stats.contests_count },
                 { label: 'Lớp học', value: stats.classrooms_count },
               ].map((m) => (
-                <div key={m.label} className="noka-section p-4">
-                  <div className="text-xs text-zinc-500">{m.label}</div>
-                  <div className="mt-1 font-mono text-2xl font-semibold">{m.value}</div>
+                <div key={m.label} className="noka-section p-4 transition-all duration-200 ease-out hover:border-slate-300 dark:hover:border-slate-700">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{m.label}</div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">{m.value}</div>
                 </div>
               ))}
             </div>
@@ -754,7 +1000,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                 type="button"
                                 disabled={busyUserId === u.id}
                                 onClick={() => setEditTarget(u)}
-                                className="inline-flex items-center gap-1 rounded border border-[#2A5C99]/30 bg-[#EBF3FC] dark:border-[#89B4E8]/30 dark:bg-[#89B4E8]/15 px-2 py-1 text-[11px] font-medium text-[#2A5C99] dark:text-[#A7C8F0] hover:bg-[#dceafb] dark:hover:bg-[#89B4E8]/25 disabled:opacity-50 whitespace-nowrap"
+                                className="inline-flex items-center gap-1 rounded-md border border-orange-500/35 bg-orange-500/10 px-2 py-1 font-mono text-[11px] font-medium text-orange-700 dark:text-orange-300 hover:bg-orange-500/20 transition-colors disabled:opacity-50 whitespace-nowrap"
                                 title="Chỉnh sửa thông tin hoặc đặt lại mật khẩu"
                               >
                                 <KeyRound className="h-3 w-3" /> Chỉnh sửa / Đổi mật khẩu
@@ -803,34 +1049,38 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       )}
 
       {tab === 'settings' && isAdmin && (
-        <form onSubmit={handleSaveSettings} className="noka-section p-5 max-w-lg space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
-              Tên hệ thống (Centralized Branding)
-            </label>
-            <input
-              value={settings.site_name || ''}
-              onChange={(e) => setSettings({ ...settings, site_name: e.target.value })}
-              className="noka-input"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
-              Cho phép tự đăng ký (tránh spam)
-            </label>
-            <select
-              value={settings.allow_registration || 'true'}
-              onChange={(e) => setSettings({ ...settings, allow_registration: e.target.value })}
-              className="noka-input"
-            >
-              <option value="true">Cho phép</option>
-              <option value="false">Tắt đăng ký công khai</option>
-            </select>
-          </div>
-          <button type="submit" className="noka-btn-primary">
-            <Save className="h-4 w-4" /> Lưu cấu hình
-          </button>
-        </form>
+        <div className="space-y-5 max-w-3xl">
+          {renderGlobalUiSettingsCard()}
+
+          <form onSubmit={handleSaveSettings} className="noka-section p-5 space-y-4">
+            <div>
+              <label className="noka-label">
+                Tên hệ thống (Centralized Branding)
+              </label>
+              <input
+                value={settings.site_name || ''}
+                onChange={(e) => setSettings({ ...settings, site_name: e.target.value })}
+                className="noka-input"
+              />
+            </div>
+            <div>
+              <label className="noka-label">
+                Cho phép tự đăng ký (tránh spam)
+              </label>
+              <select
+                value={settings.allow_registration || 'true'}
+                onChange={(e) => setSettings({ ...settings, allow_registration: e.target.value })}
+                className="noka-input"
+              >
+                <option value="true">Cho phép</option>
+                <option value="false">Tắt đăng ký công khai</option>
+              </select>
+            </div>
+            <button type="submit" className="noka-btn-primary">
+              <Save className="h-4 w-4" /> Lưu cấu hình
+            </button>
+          </form>
+        </div>
       )}
 
       {tab === 'audit' && isAdmin && (

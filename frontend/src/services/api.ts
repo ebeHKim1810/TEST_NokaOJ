@@ -128,8 +128,32 @@ export const api = {
 
   // Public config & auth
   getPublicConfig: () =>
-    request<{ site_name: string; allow_registration: boolean }>('/admin/public-config', {
+    request<{
+      site_name: string;
+      allow_registration: boolean;
+      ui_mode?: 'vip' | 'classic';
+      ambient_effect?: 'none' | 'snow' | 'sakura' | 'apricot' | 'stardust';
+    }>('/admin/public-config', {
       cacheTtlMs: 60_000,
+    }),
+  getUiTheme: () =>
+    request<{
+      ui_mode: 'vip' | 'classic';
+      ambient_effect?: 'none' | 'snow' | 'sakura' | 'apricot' | 'stardust';
+    }>('/settings/ui-theme', {
+      cacheTtlMs: 30_000,
+    }),
+  updateUiTheme: (payload: {
+    ui_mode?: 'vip' | 'classic';
+    ambient_effect?: 'none' | 'snow' | 'sakura' | 'apricot' | 'stardust';
+  }) =>
+    request<{
+      updated: boolean;
+      ui_mode: 'vip' | 'classic';
+      ambient_effect: 'none' | 'snow' | 'sakura' | 'apricot' | 'stardust';
+    }>('/admin/settings/ui-theme', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
     }),
   login: (username: string, password: string) =>
     request<{ access_token: string; user: any }>('/auth/login', {

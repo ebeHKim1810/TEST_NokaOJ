@@ -258,3 +258,8 @@ class AssignmentCreateRequest(BaseModel):
 # --- Admin Settings ---
 class SystemSettingsUpdateRequest(BaseModel):
     settings: Dict[str, str]
+
+
+class UIThemeUpdateRequest(BaseModel):
+    ui_mode: Optional[Literal["vip", "classic"]] = None
+    ambient_effect: Optional[Literal["none", "snow", "sakura", "apricot", "stardust"]] = None

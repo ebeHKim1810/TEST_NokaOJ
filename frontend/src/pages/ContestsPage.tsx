@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  ArrowRight,
   Copy,
   Eye,
   EyeOff,
@@ -66,6 +67,31 @@ async function copyToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
+
+const ContestStatusBadge: React.FC<{ status?: string }> = ({ status }) => {
+  const s = (status || '').toUpperCase();
+  if (s === 'RUNNING') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+        ĐANG DIỄN RA
+      </span>
+    );
+  }
+  if (s === 'UPCOMING') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-orange-500/35 bg-orange-500/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-orange-700 dark:text-orange-300 whitespace-nowrap">
+        <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+        SẮP DIỄN RA
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-stone-300 dark:border-zinc-700 bg-stone-100 dark:bg-zinc-800 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-600 dark:text-zinc-400 whitespace-nowrap">
+      ĐÃ KẾT THÚC
+    </span>
+  );
+};
 
 export const ContestsPage: React.FC = () => {
   const { user, isStaff, toast } = useApp();
@@ -231,44 +257,55 @@ export const ContestsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Kỳ thi (Contests)</h1>
+    <div className="space-y-5">
+      <div
+        className="flex flex-wrap items-end justify-between gap-3 pb-4"
+        style={{ borderBottom: '2px solid var(--border-strong)' }}
+      >
+        <div className="space-y-1">
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
+            ARENA // COMPETITIONS
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+            Kỳ thi (Contests)
+          </h1>
+        </div>
         {isStaff && (
-          <button onClick={() => setShowCreate((v) => !v)} className="noka-btn-primary">
+          <button
+            onClick={() => setShowCreate((v) => !v)}
+            className="noka-btn-primary font-mono text-xs uppercase tracking-wider font-semibold"
+          >
             <Plus className="h-4 w-4" /> Tạo kỳ thi
           </button>
         )}
       </div>
 
       {showCreate && (
-        <form onSubmit={handleCreate} className="noka-section p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <form onSubmit={handleCreate} className="noka-section p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 animate-fade-in">
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Tên kỳ thi</label>
+            <label className="noka-label">Tên kỳ thi</label>
             <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="noka-input" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Bắt đầu</label>
+            <label className="noka-label">Bắt đầu</label>
             <input type="datetime-local" required value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} className="noka-input" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Kết thúc</label>
+            <label className="noka-label">Kết thúc</label>
             <input type="datetime-local" required value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} className="noka-input" />
           </div>
-          <div className="grid grid-cols-2 gap-2 md:col-span-2">
+          <div className="grid grid-cols-2 gap-3 md:col-span-2">
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Penalty (phút)</label>
-              <input type="number" min={0} max={120} value={form.penalty_minutes} onChange={(e) => setForm({ ...form, penalty_minutes: Number(e.target.value) })} className="noka-input" />
+              <label className="noka-label">Penalty (phút)</label>
+              <input type="number" min={0} max={120} value={form.penalty_minutes} onChange={(e) => setForm({ ...form, penalty_minutes: Number(e.target.value) })} className="noka-input font-mono" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Đóng băng BXH (phút cuối)</label>
-              <input type="number" min={0} max={300} value={form.freeze_before_end_minutes} onChange={(e) => setForm({ ...form, freeze_before_end_minutes: Number(e.target.value) })} className="noka-input" />
+              <label className="noka-label">Đóng băng BXH (phút cuối)</label>
+              <input type="number" min={0} max={300} value={form.freeze_before_end_minutes} onChange={(e) => setForm({ ...form, freeze_before_end_minutes: Number(e.target.value) })} className="noka-input font-mono" />
             </div>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
-              Mật khẩu kỳ thi (Để trống nếu mở tự do)
-            </label>
+            <label className="noka-label">Mật khẩu kỳ thi (Để trống nếu mở tự do)</label>
             <PasswordInput
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -278,25 +315,25 @@ export const ContestsPage: React.FC = () => {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-stone-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.block_old_code}
                 onChange={(e) => setForm({ ...form, block_old_code: e.target.checked })}
-                className="rounded border-zinc-300 dark:border-zinc-700"
+                className="rounded border-stone-300 dark:border-zinc-700 accent-orange-600"
               />
               Chặn học sinh xem lại code cũ trong lúc đang tham gia kỳ thi
             </label>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Bài tập (click để chọn, thứ tự A, B, C...)</label>
+            <label className="noka-label">Bài tập (click để chọn, thứ tự A, B, C...)</label>
             <ContestProblemPicker value={pickedProblems} onChange={setPickedProblems} />
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Đối tượng tham gia</label>
+            <label className="noka-label">Đối tượng tham gia</label>
             <ContestInitialAccessPicker value={initialAccess} onChange={setInitialAccess} />
           </div>
-          <div className="md:col-span-2 flex justify-end gap-2">
+          <div className="md:col-span-2 flex justify-end gap-2 pt-2 border-t border-stone-100 dark:border-zinc-800">
             <button type="button" onClick={() => setShowCreate(false)} className="noka-btn-secondary">Hủy</button>
             <button type="submit" disabled={saving} className="noka-btn-primary">{saving ? 'Đang lưu...' : 'Lưu kỳ thi'}</button>
           </div>
@@ -305,9 +342,9 @@ export const ContestsPage: React.FC = () => {
 
       <div className="noka-section overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-sm text-zinc-500">Đang tải...</div>
+          <div className="p-10 text-center font-mono text-xs uppercase tracking-wider text-stone-400">ĐANG TẢI...</div>
         ) : items.length === 0 ? (
-          <div className="p-8 text-center text-sm text-zinc-500">Chưa có kỳ thi nào.</div>
+          <div className="p-10 text-center text-sm text-stone-500">Chưa có kỳ thi nào.</div>
         ) : (
           <table className="noka-table">
             <thead>
@@ -321,13 +358,13 @@ export const ContestsPage: React.FC = () => {
             </thead>
             <tbody>
               {items.map((c) => (
-                <tr key={c.id} className={c.is_hidden ? 'opacity-65' : ''}>
-                  <td className="font-medium">
+                <tr key={c.id} className={`group ${c.is_hidden ? 'opacity-65' : ''}`}>
+                  <td className="border-l-4 border-l-transparent group-hover:border-l-[var(--accent)] transition-colors duration-200 font-medium text-[var(--text-primary)]">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Link
                         to={`/contests/${c.id}`}
                         onClick={(e) => openContestEntry(e, c)}
-                        className="hover:text-[#2A5C99] dark:hover:text-[#89B4E8]"
+                        className="font-display font-bold group-hover:text-[var(--accent)] transition-colors"
                       >
                         {c.title}
                       </Link>
@@ -338,45 +375,45 @@ export const ContestsPage: React.FC = () => {
                               ? 'Kỳ thi có mật khẩu (đã mở khóa)'
                               : 'Kỳ thi yêu cầu nhập mật khẩu để tham gia'
                           }
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-normal ${
+                          className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                             !isStaff && c.password_verified
-                              ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300'
-                              : 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
                           }`}
                         >
-                          <Lock className="h-3 w-3" />
-                          {!isStaff && c.password_verified ? 'Đã mở khóa' : 'Có mật khẩu'}
+                          <Lock className="h-2.5 w-2.5" />
+                          {!isStaff && c.password_verified ? 'MỞ KHÓA' : 'MẬT KHẨU'}
                         </span>
                       )}
                       {c.is_hidden && (
-                        <span className="rounded bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[11px] font-normal text-zinc-600 dark:text-zinc-300">
-                          Đang ẩn
+                        <span className="rounded-md border border-stone-300 dark:border-zinc-700 bg-stone-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-stone-600 dark:text-zinc-300">
+                          ẨN
                         </span>
                       )}
                       {c.is_restricted && (
-                        <span className="rounded bg-[#2A5C99]/10 dark:bg-[#89B4E8]/15 px-1.5 py-0.5 text-[11px] font-normal text-[#2A5C99] dark:text-[#89B4E8]">
-                          Giới hạn
+                        <span className="rounded-md border border-orange-500/30 bg-orange-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-orange-700 dark:text-orange-300">
+                          GIỚI HẠN
                         </span>
                       )}
                     </div>
                   </td>
                   <td>
-                    <span className="rounded border border-zinc-200 dark:border-zinc-700 px-2 py-0.5 font-mono text-xs">
-                      {c.status}
-                    </span>
+                    <ContestStatusBadge status={c.status} />
                   </td>
-                  <td className="font-mono text-xs text-zinc-500">
+                  <td className="font-mono text-xs text-stone-500 dark:text-zinc-400 whitespace-nowrap">
                     {new Date(c.start_time).toLocaleString()} → {new Date(c.end_time).toLocaleString()}
                   </td>
-                  <td className="text-right font-mono text-xs">{c.participant_count}</td>
-                  <td className="text-right">
-                    <div className="inline-flex items-center justify-end gap-2">
+                  <td className="text-right font-mono text-xs font-semibold text-zinc-800 dark:text-stone-200">
+                    {c.participant_count}
+                  </td>
+                  <td className="text-right whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-1.5">
                       {isStaff && (
                         <>
                           <button
                             type="button"
                             onClick={() => handleCopyLink(c.id)}
-                            className="p-1 text-zinc-500 hover:text-[#2A5C99] dark:hover:text-[#89B4E8]"
+                            className="rounded-md p-1.5 text-stone-400 hover:bg-stone-100 hover:text-zinc-950 dark:hover:bg-zinc-800 dark:hover:text-stone-100 transition-colors"
                             title="Copy link kỳ thi"
                           >
                             <Copy className="h-3.5 w-3.5" />
@@ -384,7 +421,7 @@ export const ContestsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleToggleHidden(c)}
-                            className="p-1 text-zinc-500 hover:text-[#2A5C99] dark:hover:text-[#89B4E8]"
+                            className="rounded-md p-1.5 text-stone-400 hover:bg-stone-100 hover:text-zinc-950 dark:hover:bg-zinc-800 dark:hover:text-stone-100 transition-colors"
                             title={c.is_hidden ? 'Hiện kỳ thi' : 'Ẩn kỳ thi'}
                           >
                             {c.is_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
@@ -392,7 +429,7 @@ export const ContestsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(c)}
-                            className="p-1 text-zinc-500 hover:text-red-600"
+                            className="rounded-md p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 transition-colors"
                             title="Xóa kỳ thi"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -402,9 +439,9 @@ export const ContestsPage: React.FC = () => {
                       <Link
                         to={`/contests/${c.id}`}
                         onClick={(e) => openContestEntry(e, c)}
-                        className="text-xs font-medium text-[#2A5C99] dark:text-[#89B4E8] hover:underline"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-primary)] group-hover:border-[var(--nav-pill-bg)] group-hover:bg-[var(--nav-pill-bg)] group-hover:text-[var(--nav-pill-fg)] transition-all duration-200"
                       >
-                        Chi tiết
+                        Mở <ArrowRight className="h-3 w-3" />
                       </Link>
                     </div>
                   </td>
@@ -426,25 +463,25 @@ export const ContestsPage: React.FC = () => {
       />
 
       {passwordModalContest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="w-full max-w-md rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171D] p-5 shadow-lg space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 shrink-0">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
+          <div className="animate-scale-in w-full max-w-md rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#111114] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-stone-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 dark:bg-orange-600 text-white shrink-0">
                   <KeyRound className="h-4 w-4" />
                 </span>
                 <div>
-                  <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  <h2 className="font-display text-base font-bold text-zinc-950 dark:text-stone-100">
                     Nhập mật khẩu kỳ thi
                   </h2>
-                  <p className="text-xs text-zinc-500">{passwordModalContest.title}</p>
+                  <p className="text-xs text-stone-500 dark:text-zinc-400">{passwordModalContest.title}</p>
                 </div>
               </div>
               <button
                 type="button"
                 disabled={joiningModal}
                 onClick={() => setPasswordModalContest(null)}
-                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-800"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -452,7 +489,7 @@ export const ContestsPage: React.FC = () => {
 
             {!user ? (
               <div className="space-y-3 text-center py-2">
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-stone-500 dark:text-zinc-400">
                   Vui lòng đăng nhập tài khoản học sinh để nhập mật khẩu và tham gia kỳ thi này.
                 </p>
                 <div className="flex justify-center gap-2">
@@ -471,14 +508,12 @@ export const ContestsPage: React.FC = () => {
             ) : (
               <form onSubmit={handleJoinContestFromModal} className="space-y-3.5">
                 {modalPasswordError && (
-                  <div className="rounded border border-[#E59CB4] bg-[#FDF0F4] dark:bg-[#E59CB4]/10 px-3 py-2 text-xs text-[#9B3558] dark:text-[#F1B4C8]">
+                  <div className="rounded-xl border border-rose-300 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                     {modalPasswordError}
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
-                    Mật khẩu tham gia
-                  </label>
+                  <label className="noka-label">Mật khẩu tham gia</label>
                   <PasswordInput
                     required
                     autoFocus
@@ -486,7 +521,7 @@ export const ContestsPage: React.FC = () => {
                     onChange={(e) => setModalPassword(e.target.value)}
                     placeholder="Nhập mật khẩu do giáo viên cung cấp"
                   />
-                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                  <p className="mt-1.5 text-[11px] text-stone-500 dark:text-zinc-400">
                     Bạn chỉ cần nhập mật khẩu một lần duy nhất cho kỳ thi này.
                   </p>
                 </div>
@@ -810,7 +845,7 @@ export const ContestDetailPage: React.FC = () => {
   if (loadError) {
     return (
       <div className="noka-section p-8 text-center space-y-3">
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">{loadError}</p>
+        <p className="text-sm text-stone-600 dark:text-zinc-400">{loadError}</p>
         <div className="flex justify-center gap-2">
           {!user && (
             <Link to="/login" className="noka-btn-primary text-xs">
@@ -825,51 +860,57 @@ export const ContestDetailPage: React.FC = () => {
     );
   }
 
-  if (!contest) return <div className="py-12 text-center text-sm text-zinc-500">Đang tải kỳ thi...</div>;
+  if (!contest) {
+    return <div className="py-16 text-center font-mono text-xs uppercase tracking-wider text-stone-400">ĐANG TẢI KỲ THI...</div>;
+  }
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
-        <div>
+      {/* Header Card */}
+      <div className="noka-section p-5 flex flex-wrap items-start justify-between gap-4 border-b-2 border-b-zinc-950 dark:border-b-zinc-700">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Trophy className="h-4 w-4 text-[#2A5C99] dark:text-[#89B4E8]" />
-            <span className="font-mono text-xs text-zinc-500">{contest.status}</span>
+            <Trophy className="h-4 w-4 text-orange-600 dark:text-orange-500" />
+            <ContestStatusBadge status={contest.status} />
             {contest.is_hidden && (
-              <span className="rounded bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300">
-                Đang ẩn
+              <span className="rounded-md border border-stone-300 dark:border-zinc-700 bg-stone-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-stone-600 dark:text-zinc-300">
+                ĐANG ẨN
               </span>
             )}
             {contest.is_restricted && (
-              <span className="rounded bg-[#2A5C99]/10 dark:bg-[#89B4E8]/15 px-1.5 py-0.5 text-[11px] text-[#2A5C99] dark:text-[#89B4E8]">
-                Giới hạn thí sinh
+              <span className="rounded-md border border-orange-500/30 bg-orange-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-orange-700 dark:text-orange-300">
+                GIỚI HẠN THÍ SINH
               </span>
             )}
             {contest.block_old_code && (
-              <span className="rounded bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">
-                Khóa xem code cũ
+              <span className="rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-800 dark:text-amber-300">
+                KHÓA CODE CŨ
               </span>
             )}
             {contest.has_password && (
-              <span className="inline-flex items-center gap-1 rounded bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">
-                <Lock className="h-3 w-3" /> Có mật khẩu
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-800 dark:text-amber-300">
+                <Lock className="h-3 w-3" /> CÓ MẬT KHẨU
               </span>
             )}
           </div>
-          <h1 className="mt-1 text-xl font-semibold">{contest.title}</h1>
-          <p className="mt-1 font-mono text-xs text-zinc-500">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-stone-50">
+            {contest.title}
+          </h1>
+          <p className="font-mono text-xs text-stone-500 dark:text-zinc-400">
             {new Date(contest.start_time).toLocaleString()} → {new Date(contest.end_time).toLocaleString()}
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           {isStaff && (
             <>
-              <button type="button" onClick={openEdit} className="noka-btn-secondary text-xs">
+              <button type="button" onClick={openEdit} className="noka-btn-secondary py-1.5 px-3 text-xs">
                 <Pencil className="h-3.5 w-3.5" /> {showEdit ? 'Đóng sửa' : 'Chỉnh sửa'}
               </button>
               <button
                 type="button"
                 onClick={handleToggleBlockOldCode}
-                className="noka-btn-secondary text-xs"
+                className="noka-btn-secondary py-1.5 px-3 text-xs"
                 title="Bật/tắt chặn học sinh xem lại code cũ trong lúc đang thi"
               >
                 {contest.block_old_code ? (
@@ -882,10 +923,10 @@ export const ContestDetailPage: React.FC = () => {
                   </>
                 )}
               </button>
-              <button type="button" onClick={handleCopyLink} className="noka-btn-secondary text-xs">
+              <button type="button" onClick={handleCopyLink} className="noka-btn-secondary py-1.5 px-3 text-xs">
                 <Copy className="h-3.5 w-3.5" /> Copy link
               </button>
-              <button type="button" onClick={handleToggleHidden} className="noka-btn-secondary text-xs">
+              <button type="button" onClick={handleToggleHidden} className="noka-btn-secondary py-1.5 px-3 text-xs">
                 {contest.is_hidden ? (
                   <>
                     <Eye className="h-3.5 w-3.5" /> Hiện
@@ -896,7 +937,7 @@ export const ContestDetailPage: React.FC = () => {
                   </>
                 )}
               </button>
-              <button type="button" onClick={() => setConfirmDelete(true)} className="noka-btn-danger text-xs">
+              <button type="button" onClick={() => setConfirmDelete(true)} className="noka-btn-danger py-1.5 px-3 text-xs">
                 <Trash2 className="h-3.5 w-3.5" /> Xóa
               </button>
             </>
@@ -910,12 +951,14 @@ export const ContestDetailPage: React.FC = () => {
       </div>
 
       {isStaff && showEdit && (
-        <form onSubmit={handleSaveEdit} className="noka-section p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <form onSubmit={handleSaveEdit} className="noka-section p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 animate-fade-in">
           <div className="md:col-span-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Chỉnh sửa kỳ thi (áp dụng ngay kể cả khi đang diễn ra)</h2>
+            <h2 className="font-display text-sm font-bold text-zinc-950 dark:text-stone-100">
+              Chỉnh sửa kỳ thi (áp dụng ngay kể cả khi đang diễn ra)
+            </h2>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Tên kỳ thi</label>
+            <label className="noka-label">Tên kỳ thi</label>
             <input
               required
               value={editForm.title}
@@ -924,7 +967,7 @@ export const ContestDetailPage: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Bắt đầu</label>
+            <label className="noka-label">Bắt đầu</label>
             <input
               type="datetime-local"
               required
@@ -934,7 +977,7 @@ export const ContestDetailPage: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Kết thúc</label>
+            <label className="noka-label">Kết thúc</label>
             <input
               type="datetime-local"
               required
@@ -943,20 +986,20 @@ export const ContestDetailPage: React.FC = () => {
               className="noka-input"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2 md:col-span-2">
+          <div className="grid grid-cols-2 gap-3 md:col-span-2">
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Penalty (phút)</label>
+              <label className="noka-label">Penalty (phút)</label>
               <input
                 type="number"
                 min={0}
                 max={120}
                 value={editForm.penalty_minutes}
                 onChange={(e) => setEditForm({ ...editForm, penalty_minutes: Number(e.target.value) })}
-                className="noka-input"
+                className="noka-input font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Đóng băng BXH (phút cuối)</label>
+              <label className="noka-label">Đóng băng BXH (phút cuối)</label>
               <input
                 type="number"
                 min={0}
@@ -965,14 +1008,12 @@ export const ContestDetailPage: React.FC = () => {
                 onChange={(e) =>
                   setEditForm({ ...editForm, freeze_before_end_minutes: Number(e.target.value) })
                 }
-                className="noka-input"
+                className="noka-input font-mono"
               />
             </div>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
-              Mật khẩu kỳ thi (Để trống nếu mở tự do)
-            </label>
+            <label className="noka-label">Mật khẩu kỳ thi (Để trống nếu mở tự do)</label>
             <PasswordInput
               value={editForm.password}
               onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
@@ -982,23 +1023,21 @@ export const ContestDetailPage: React.FC = () => {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-stone-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={editForm.block_old_code}
                 onChange={(e) => setEditForm({ ...editForm, block_old_code: e.target.checked })}
-                className="rounded border-zinc-300 dark:border-zinc-700"
+                className="rounded border-stone-300 dark:border-zinc-700 accent-orange-600"
               />
               Chặn học sinh xem lại code cũ trong lúc đang tham gia kỳ thi
             </label>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
-              Danh sách bài tập (thêm, xóa hoặc đổi thứ tự A, B, C...)
-            </label>
+            <label className="noka-label">Danh sách bài tập (thêm, xóa hoặc đổi thứ tự A, B, C...)</label>
             <ContestProblemPicker value={editProblems} onChange={setEditProblems} />
           </div>
-          <div className="md:col-span-2 flex justify-end gap-2">
+          <div className="md:col-span-2 flex justify-end gap-2 pt-2 border-t border-stone-100 dark:border-zinc-800">
             <button type="button" onClick={() => setShowEdit(false)} className="noka-btn-secondary">
               Hủy
             </button>
@@ -1012,15 +1051,15 @@ export const ContestDetailPage: React.FC = () => {
       {contest.requires_password ? (
         <div className="mx-auto max-w-md py-6">
           <div className="noka-section p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 shrink-0">
-                <KeyRound className="h-4 w-4" />
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-950 dark:bg-orange-600 text-white shrink-0">
+                <KeyRound className="h-4.5 w-4.5" />
               </span>
               <div>
-                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                <h2 className="font-display text-base font-bold text-zinc-950 dark:text-stone-100">
                   Kỳ thi yêu cầu mật khẩu
                 </h2>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-stone-500 dark:text-zinc-400">
                   Vui lòng nhập mật khẩu kỳ thi để xem danh sách bài tập và nộp bài.
                 </p>
               </div>
@@ -1028,7 +1067,7 @@ export const ContestDetailPage: React.FC = () => {
 
             {!user ? (
               <div className="space-y-3 pt-1">
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-stone-500 dark:text-zinc-400">
                   Bạn cần đăng nhập tài khoản học sinh trước khi xác thực mật khẩu kỳ thi.
                 </p>
                 <Link to="/login" className="noka-btn-primary w-full justify-center text-xs">
@@ -1038,14 +1077,12 @@ export const ContestDetailPage: React.FC = () => {
             ) : (
               <form onSubmit={handleJoinWithPassword} className="space-y-3.5">
                 {joinPasswordError && (
-                  <div className="rounded border border-[#E59CB4] bg-[#FDF0F4] dark:bg-[#E59CB4]/10 px-3 py-2 text-xs text-[#9B3558] dark:text-[#F1B4C8]">
+                  <div className="rounded-xl border border-rose-300 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                     {joinPasswordError}
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
-                    Mật khẩu kỳ thi
-                  </label>
+                  <label className="noka-label">Mật khẩu kỳ thi</label>
                   <PasswordInput
                     required
                     autoFocus
@@ -1053,7 +1090,7 @@ export const ContestDetailPage: React.FC = () => {
                     onChange={(e) => setJoinPassword(e.target.value)}
                     placeholder="Nhập mật khẩu do giáo viên cung cấp"
                   />
-                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                  <p className="mt-1.5 text-[11px] text-stone-500 dark:text-zinc-400">
                     Hệ thống sẽ ghi nhớ sau khi xác thực thành công — bạn không cần nhập lại khi chuyển bài hoặc tải lại trang.
                   </p>
                 </div>
@@ -1065,276 +1102,294 @@ export const ContestDetailPage: React.FC = () => {
           </div>
         </div>
       ) : (
-      <>
-      {contest.status === 'UPCOMING' && (
-        <ContestCountdown
-          startTime={contest.start_time}
-          serverTime={contest.server_time}
-          isRegistered={Boolean(contest.is_registered)}
-          isStaff={isStaff}
-          isLoggedIn={Boolean(user)}
-          onRegister={handleRegister}
-          onStarted={() => {
-            clearApiCache('/contests/');
-            load();
-          }}
-        />
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800">
-        <div className="flex gap-2">
-          <button
-            onClick={() => switchTab('problems')}
-            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${
-              tab === 'problems' ? 'border-[#2A5C99] dark:border-[#89B4E8] text-zinc-900 dark:text-zinc-100' : 'border-transparent text-zinc-500'
-            }`}
-          >
-            Danh sách bài ({contest.problems?.length || 0})
-          </button>
-          <button
-            onClick={() => switchTab('scoreboard')}
-            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${
-              tab === 'scoreboard' ? 'border-[#2A5C99] dark:border-[#89B4E8] text-zinc-900 dark:text-zinc-100' : 'border-transparent text-zinc-500'
-            }`}
-          >
-            Bảng xếp hạng {board?.frozen && <Lock className="inline h-3.5 w-3.5 ml-1" />}
-          </button>
-          {isStaff && (
-            <button
-              onClick={() => switchTab('access')}
-              className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 ${
-                tab === 'access' ? 'border-[#2A5C99] dark:border-[#89B4E8] text-zinc-900 dark:text-zinc-100' : 'border-transparent text-zinc-500'
-              }`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" /> Thí sinh & Lớp học
-            </button>
+        <>
+          {contest.status === 'UPCOMING' && (
+            <ContestCountdown
+              startTime={contest.start_time}
+              serverTime={contest.server_time}
+              isRegistered={Boolean(contest.is_registered)}
+              isStaff={isStaff}
+              isLoggedIn={Boolean(user)}
+              onRegister={handleRegister}
+              onStarted={() => {
+                clearApiCache('/contests/');
+                load();
+              }}
+            />
           )}
-        </div>
-        {tab === 'scoreboard' && (
-          <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
-            {sseConnected && (
-              <span
-                title="Đang kết nối SSE — tự động cập nhật ngay khi có bài nộp mới"
-                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Trực tiếp
-              </span>
-            )}
-            {lastUpdatedAt && (
-              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                Cập nhật lúc {formatClockTime(lastUpdatedAt)}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => loadScoreboard(true)}
-              disabled={refreshingBoard}
-              className="noka-btn-secondary text-xs"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshingBoard ? 'animate-spin' : ''}`} /> Làm mới
-            </button>
-          </div>
-        )}
-      </div>
 
-      {tab === 'problems' ? (
-        <div className="noka-section overflow-hidden">
-          <table className="noka-table">
-            <thead>
-              <tr>
-                <th className="w-16">Bài</th>
-                <th>Tên bài</th>
-                <th className="text-right">Điểm</th>
-                <th className="text-right">Giới hạn</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(contest.problems || []).length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center text-sm text-zinc-500">
-                    {contest.status === 'UPCOMING' && !isStaff
-                      ? 'Danh sách bài sẽ hiển thị khi kỳ thi bắt đầu.'
-                      : 'Chưa có bài tập nào trong kỳ thi.'}
-                  </td>
-                </tr>
-              ) : (
-                (contest.problems || []).map((p: any) => (
-                  <tr key={p.id}>
-                    <td className="font-mono font-semibold">{p.label}</td>
-                    <td>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          to={`/problems/${p.code}?contest_id=${contest.id}`}
-                          onMouseEnter={() => api.prefetchProblem(p.code, contest.id)}
-                          className="font-medium hover:text-[#2A5C99] dark:hover:text-[#89B4E8]"
-                        >
-                          {p.title}
-                        </Link>
-                        {isStaff && p.visibility === 'hidden' && (
-                          <span className="rounded bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:text-zinc-300">
-                            Ẩn
-                          </span>
-                        )}
-                        {isStaff && p.visibility === 'private' && (
-                          <span className="rounded bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
-                            Chỉ định
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="text-right font-mono text-xs">{p.points}</td>
-                    <td className="text-right font-mono text-xs text-zinc-500">
-                      {p.time_limit_ms}ms / {p.memory_limit_mb}MB
-                    </td>
-                  </tr>
-                ))
+          {/* Tabs Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]">
+            <div className="flex gap-1">
+              <button
+                onClick={() => switchTab('problems')}
+                className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-200"
+                style={
+                  tab === 'problems'
+                    ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
+                    : { borderColor: 'transparent', color: 'var(--text-muted)' }
+                }
+              >
+                Danh sách bài ({contest.problems?.length || 0})
+              </button>
+              <button
+                onClick={() => switchTab('scoreboard')}
+                className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-200"
+                style={
+                  tab === 'scoreboard'
+                    ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
+                    : { borderColor: 'transparent', color: 'var(--text-muted)' }
+                }
+              >
+                Bảng xếp hạng {board?.frozen && <Lock className="inline h-3.5 w-3.5 ml-1" />}
+              </button>
+              {isStaff && (
+                <button
+                  onClick={() => switchTab('access')}
+                  className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 transition-colors duration-200"
+                  style={
+                    tab === 'access'
+                      ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
+                      : { borderColor: 'transparent', color: 'var(--text-muted)' }
+                  }
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" /> Thí sinh & Lớp học
+                </button>
               )}
-            </tbody>
-          </table>
-        </div>
-      ) : tab === 'access' && isStaff ? (
-        <ContestAccessPanel contestId={contest.id} onUpdated={load} />
-      ) : (
-        <div className="space-y-2">
-          <div className="flex items-center justify-end gap-2 text-xs text-zinc-500">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-3.5 w-6 rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700" />
-              First AC (giải đúng đầu tiên)
-            </span>
+            </div>
+
+            {tab === 'scoreboard' && (
+              <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
+                {sseConnected && (
+                  <span
+                    title="Đang kết nối SSE — tự động cập nhật ngay khi có bài nộp mới"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Trực tiếp
+                  </span>
+                )}
+                {lastUpdatedAt && (
+                  <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Cập nhật lúc {formatClockTime(lastUpdatedAt)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadScoreboard(true)}
+                  disabled={refreshingBoard}
+                  className="noka-btn-secondary py-1.5 px-2.5 text-xs"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshingBoard ? 'animate-spin' : ''}`} /> Làm mới
+                </button>
+              </div>
+            )}
           </div>
-          <div className="noka-section overflow-x-auto">
-          <table className="noka-table">
-            <thead>
-              <tr>
-                <th className="w-14">#</th>
-                <th>Thí sinh</th>
-                <th className="text-right">AC</th>
-                <th className="text-right">Tổng điểm</th>
-                <th className="text-right">Penalty</th>
-                {(board?.problems || []).map((p: any) => (
-                  <th key={p.problem_id} className="text-center font-mono">
-                    <div>{p.label}</div>
-                    <div className="text-[10px] font-normal text-zinc-400">({p.points})</div>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {(board?.standings || []).length === 0 ? (
-                <tr>
-                  <td colSpan={5 + (board?.problems?.length || 0)} className="py-8 text-center text-sm text-zinc-500">
-                    Chưa có thí sinh nào tham gia hoặc nộp bài.
-                  </td>
-                </tr>
-              ) : (
-                (board?.standings || []).map((row: any) => {
-                  const fullName = (row.full_name || '').trim();
-                  const displayName = row.display_name || fullName || row.username;
-                  return (
-                    <tr key={row.user_id}>
-                      <td className="font-mono text-xs">{row.rank}</td>
-                      <td>
-                        <div className="font-medium leading-tight">{displayName}</div>
-                        {fullName && fullName !== row.username && (
-                          <div className="font-mono text-[11px] text-zinc-400">@{row.username}</div>
-                        )}
+
+          {tab === 'problems' ? (
+            <div className="noka-section overflow-x-auto">
+              <table className="noka-table">
+                <thead>
+                  <tr>
+                    <th className="w-16">Bài</th>
+                    <th>Tên bài</th>
+                    <th className="text-right">Điểm</th>
+                    <th className="text-right">Giới hạn</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(contest.problems || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-10 text-center text-sm text-stone-500">
+                        {contest.status === 'UPCOMING' && !isStaff
+                          ? 'Danh sách bài sẽ hiển thị khi kỳ thi bắt đầu.'
+                          : 'Chưa có bài tập nào trong kỳ thi.'}
                       </td>
-                      <td className="text-right font-mono font-semibold">{row.solved_count ?? row.solved}</td>
-                      <td className="text-right font-mono font-semibold">{row.total_score}</td>
-                      <td
-                        className="text-right font-mono text-xs text-zinc-600 dark:text-zinc-300"
-                        title={`Tổng thời gian phạt (phút làm bài + ${board?.penalty_minutes ?? contest.penalty_minutes ?? 20} phút/lần nộp sai trước AC)`}
-                      >
-                        {row.total_penalty ?? row.penalty ?? 0}
-                      </td>
-                      {(board?.problems || []).map((p: any) => {
-                        const cell = row.problems?.[String(p.problem_id)];
-                        if (!cell) {
-                          return (
-                            <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-300 dark:text-zinc-700">
-                              —
-                            </td>
-                          );
-                        }
-                        if (cell.solved) {
-                          const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
-                          const attemptTag = wrongCnt > 0 ? `+${wrongCnt}` : '+';
-                          const penPerWrong = board?.penalty_minutes ?? contest.penalty_minutes ?? 20;
-                          const cellPenalty = cell.penalty ?? (cell.time_min + wrongCnt * penPerWrong);
-                          const acTitle = cell.is_first_ac
-                            ? `First AC · ${cell.time_min}m + ${wrongCnt}×${penPerWrong}m = ${cellPenalty}m phạt`
-                            : `AC · ${cell.time_min}m + ${wrongCnt}×${penPerWrong}m = ${cellPenalty}m phạt`;
-                          if (cell.is_first_ac) {
-                            return (
-                              <td key={p.problem_id} className="text-center font-mono text-xs">
-                                <div
-                                  title={acTitle}
-                                  className="inline-flex flex-col items-center rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/80 px-2.5 py-0.5"
-                                >
-                                  <span className="font-bold text-emerald-800 dark:text-emerald-200">
-                                    {cell.score}
-                                  </span>
-                                  <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80">
-                                    {attemptTag} · {cell.time_min}m
-                                  </span>
-                                </div>
-                              </td>
-                            );
-                          }
-                          return (
-                            <td key={p.problem_id} className="text-center font-mono text-xs">
-                              <div title={acTitle}>
-                                <div className="font-semibold text-[#1F6F45] dark:text-[#98DFB5]">{cell.score}</div>
-                                <div className="text-[10px] text-zinc-400">
-                                  {attemptTag} · {cell.time_min}m
-                                </div>
-                              </div>
-                            </td>
-                          );
-                        }
-                        if (cell.submitted) {
-                          const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
-                          return (
-                            <td key={p.problem_id} className="text-center font-mono text-xs">
-                              <div
-                                className={
-                                  cell.score > 0
-                                    ? 'font-semibold text-amber-600 dark:text-amber-400'
-                                    : 'font-medium text-[#9B3558] dark:text-[#F1B4C8]'
-                                }
-                              >
-                                {cell.score}
-                              </div>
-                              {wrongCnt > 0 && (
-                                <div className="text-[10px] text-zinc-400">-{wrongCnt}</div>
+                    </tr>
+                  ) : (
+                    (contest.problems || []).map((p: any) => (
+                      <tr key={p.id} className="group">
+                        <td className="border-l-4 border-l-transparent group-hover:border-l-orange-600 transition-colors">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-zinc-950 dark:bg-stone-100 font-mono text-xs font-bold text-white dark:text-zinc-950">
+                            {p.label}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              to={`/problems/${p.code}?contest_id=${contest.id}`}
+                              onMouseEnter={() => api.prefetchProblem(p.code, contest.id)}
+                              className="font-display font-bold text-zinc-950 dark:text-stone-100 group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors"
+                            >
+                              {p.title}
+                            </Link>
+                            {isStaff && p.visibility === 'hidden' && (
+                              <span className="rounded bg-stone-200 dark:bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-stone-600 dark:text-zinc-300">
+                                Ẩn
+                              </span>
+                            )}
+                            {isStaff && p.visibility === 'private' && (
+                              <span className="rounded bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                                Chỉ định
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="text-right font-mono text-xs font-semibold text-zinc-800 dark:text-stone-200">
+                          {p.points}
+                        </td>
+                        <td className="text-right font-mono text-xs text-stone-500 dark:text-zinc-400 whitespace-nowrap">
+                          {p.time_limit_ms}ms / {p.memory_limit_mb}MB
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : tab === 'access' && isStaff ? (
+            <ContestAccessPanel contestId={contest.id} onUpdated={load} />
+          ) : (
+            /* Restored Original Contest Standings UI from main */
+            <div className="space-y-2">
+              <div className="flex items-center justify-end gap-2 text-xs text-zinc-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-3.5 w-6 rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700" />
+                  First AC (giải đúng đầu tiên)
+                </span>
+              </div>
+              <div className="noka-section overflow-x-auto">
+                <table className="noka-table">
+                  <thead>
+                    <tr>
+                      <th className="w-14">#</th>
+                      <th>Thí sinh</th>
+                      <th className="text-right">AC</th>
+                      <th className="text-right">Tổng điểm</th>
+                      <th className="text-right">Penalty</th>
+                      {(board?.problems || []).map((p: any) => (
+                        <th key={p.problem_id} className="text-center font-mono">
+                          <div>{p.label}</div>
+                          <div className="text-[10px] font-normal text-zinc-400">({p.points})</div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(board?.standings || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5 + (board?.problems?.length || 0)} className="py-8 text-center text-sm text-zinc-500">
+                          Chưa có thí sinh nào tham gia hoặc nộp bài.
+                        </td>
+                      </tr>
+                    ) : (
+                      (board?.standings || []).map((row: any) => {
+                        const fullName = (row.full_name || '').trim();
+                        const displayName = row.display_name || fullName || row.username;
+                        return (
+                          <tr key={row.user_id}>
+                            <td className="font-mono text-xs">{row.rank}</td>
+                            <td>
+                              <div className="font-medium leading-tight">{displayName}</div>
+                              {fullName && fullName !== row.username && (
+                                <div className="font-mono text-[11px] text-zinc-400">@{row.username}</div>
                               )}
                             </td>
-                          );
-                        }
-                        if (cell.pending) {
-                          return (
-                            <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-400">
-                              ...
+                            <td className="text-right font-mono font-semibold">{row.solved_count ?? row.solved}</td>
+                            <td className="text-right font-mono font-semibold">{row.total_score}</td>
+                            <td
+                              className="text-right font-mono text-xs text-zinc-600 dark:text-zinc-300"
+                              title={`Tổng thời gian phạt (phút làm bài + ${board?.penalty_minutes ?? contest.penalty_minutes ?? 20} phút/lần nộp sai trước AC)`}
+                            >
+                              {row.total_penalty ?? row.penalty ?? 0}
                             </td>
-                          );
-                        }
-                        return (
-                          <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-300 dark:text-zinc-700">
-                            —
-                          </td>
+                            {(board?.problems || []).map((p: any) => {
+                              const cell = row.problems?.[String(p.problem_id)];
+                              if (!cell) {
+                                return (
+                                  <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-300 dark:text-zinc-700">
+                                    —
+                                  </td>
+                                );
+                              }
+                              if (cell.solved) {
+                                const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
+                                const attemptTag = wrongCnt > 0 ? `+${wrongCnt}` : '+';
+                                const penPerWrong = board?.penalty_minutes ?? contest.penalty_minutes ?? 20;
+                                const cellPenalty = cell.penalty ?? (cell.time_min + wrongCnt * penPerWrong);
+                                const acTitle = cell.is_first_ac
+                                  ? `First AC · ${cell.time_min}m + ${wrongCnt}×${penPerWrong}m = ${cellPenalty}m phạt`
+                                  : `AC · ${cell.time_min}m + ${wrongCnt}×${penPerWrong}m = ${cellPenalty}m phạt`;
+                                if (cell.is_first_ac) {
+                                  return (
+                                    <td key={p.problem_id} className="text-center font-mono text-xs">
+                                      <div
+                                        title={acTitle}
+                                        className="inline-flex flex-col items-center rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/80 px-2.5 py-0.5"
+                                      >
+                                        <span className="font-bold text-emerald-800 dark:text-emerald-200">
+                                          {cell.score}
+                                        </span>
+                                        <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80">
+                                          {attemptTag} · {cell.time_min}m
+                                        </span>
+                                      </div>
+                                    </td>
+                                  );
+                                }
+                                return (
+                                  <td key={p.problem_id} className="text-center font-mono text-xs">
+                                    <div title={acTitle}>
+                                      <div className="font-semibold text-[#1F6F45] dark:text-[#98DFB5]">{cell.score}</div>
+                                      <div className="text-[10px] text-zinc-400">
+                                        {attemptTag} · {cell.time_min}m
+                                      </div>
+                                    </div>
+                                  </td>
+                                );
+                              }
+                              if (cell.submitted) {
+                                const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
+                                return (
+                                  <td key={p.problem_id} className="text-center font-mono text-xs">
+                                    <div
+                                      className={
+                                        cell.score > 0
+                                          ? 'font-semibold text-amber-600 dark:text-amber-400'
+                                          : 'font-medium text-[#9B3558] dark:text-[#F1B4C8]'
+                                      }
+                                    >
+                                      {cell.score}
+                                    </div>
+                                    {wrongCnt > 0 && (
+                                      <div className="text-[10px] text-zinc-400">-{wrongCnt}</div>
+                                    )}
+                                  </td>
+                                );
+                              }
+                              if (cell.pending) {
+                                return (
+                                  <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-400">
+                                    ...
+                                  </td>
+                                );
+                              }
+                              return (
+                                <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-300 dark:text-zinc-700">
+                                  —
+                                </td>
+                              );
+                            })}
+                          </tr>
                         );
-                      })}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-          </div>
-        </div>
-      )}
-      </>
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       <ConfirmDialog

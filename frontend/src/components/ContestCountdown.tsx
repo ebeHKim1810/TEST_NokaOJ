@@ -60,8 +60,8 @@ export const ContestCountdown: React.FC<Props> = ({
   const seconds = remaining % 60;
 
   return (
-    <div className="noka-section p-6 text-center space-y-4 bg-[#2A5C99]/[0.03] dark:bg-[#89B4E8]/[0.05] border-[#2A5C99]/20 dark:border-[#89B4E8]/20">
-      <div className="inline-flex items-center gap-2 rounded-full bg-[#2A5C99]/10 dark:bg-[#89B4E8]/15 px-3 py-1 text-xs font-medium text-[#2A5C99] dark:text-[#89B4E8]">
+    <div className="noka-dark-panel noka-dot-matrix p-6 text-center space-y-4">
+      <div className="inline-flex items-center gap-2 rounded-md border border-orange-500/35 bg-orange-500/15 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-orange-300">
         {isRegistered && !isStaff ? (
           <>
             <CheckCircle2 className="h-3.5 w-3.5" /> Bạn đã tham gia kỳ thi — Đếm ngược tới giờ bắt đầu
@@ -75,37 +75,37 @@ export const ContestCountdown: React.FC<Props> = ({
 
       <div className="flex items-center justify-center gap-2 sm:gap-3 font-mono">
         {days > 0 && (
-          <div className="min-w-[4.25rem] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#14171D] px-3 py-2.5">
-            <div className="text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+          <div className="min-w-[4.5rem] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+            <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">
               {pad2(days)}
             </div>
-            <div className="text-[11px] text-zinc-500 mt-0.5">Ngày</div>
+            <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-0.5">Ngày</div>
           </div>
         )}
-        <div className="min-w-[4.25rem] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#14171D] px-3 py-2.5">
-          <div className="text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+        <div className="min-w-[4.5rem] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+          <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">
             {pad2(hours)}
           </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Giờ</div>
+          <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-0.5">Giờ</div>
         </div>
-        <span className="text-2xl font-bold text-zinc-400">:</span>
-        <div className="min-w-[4.25rem] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#14171D] px-3 py-2.5">
-          <div className="text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+        <span className="text-2xl font-bold text-zinc-600">:</span>
+        <div className="min-w-[4.5rem] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+          <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">
             {pad2(minutes)}
           </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Phút</div>
+          <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-0.5">Phút</div>
         </div>
-        <span className="text-2xl font-bold text-zinc-400">:</span>
-        <div className="min-w-[4.25rem] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#14171D] px-3 py-2.5">
-          <div className="text-2xl sm:text-3xl font-bold text-[#2A5C99] dark:text-[#89B4E8] tabular-nums">
+        <span className="text-2xl font-bold text-zinc-600">:</span>
+        <div className="min-w-[4.5rem] rounded-xl border border-orange-500/40 bg-zinc-950 px-3 py-2.5">
+          <div className="text-2xl sm:text-3xl font-bold text-orange-500 tabular-nums">
             {pad2(seconds)}
           </div>
-          <div className="text-[11px] text-zinc-500 mt-0.5">Giây</div>
+          <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-0.5">Giây</div>
         </div>
       </div>
 
-      <p className="text-xs text-zinc-500">
-        Bắt đầu lúc: <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">{new Date(startTime).toLocaleString()}</span>
+      <p className="text-xs text-zinc-400">
+        Bắt đầu lúc: <span className="font-mono font-medium text-stone-200">{new Date(startTime).toLocaleString()}</span>
         {isRegistered && ' · Trang sẽ tự động mở danh sách bài khi đến giờ thi.'}
       </p>
 
