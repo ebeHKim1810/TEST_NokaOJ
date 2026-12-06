@@ -108,9 +108,9 @@ export const ContestProblemPicker: React.FC<Props> = ({ value, onChange }) => {
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       {/* Search & click-to-add */}
       <div>
-        <div className="mb-2 flex gap-1.5">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+        <div className="mb-2.5 grid grid-cols-1 sm:grid-cols-12 items-center gap-2.5">
+          <div className="relative sm:col-span-8">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -123,20 +123,22 @@ export const ContestProblemPicker: React.FC<Props> = ({ value, onChange }) => {
                 }
               }}
               placeholder="Tìm theo ID, mã hoặc tên bài..."
-              className="noka-input pl-8"
+              className="noka-input !h-10 !pl-9 !pr-3 !py-2 text-sm"
             />
           </div>
-          <select
-            value={visibilityFilter}
-            onChange={(e) => setVisibilityFilter(e.target.value)}
-            aria-label="Lọc theo trạng thái hiển thị bài tập"
-            className="noka-input w-32 shrink-0 text-xs"
-          >
-            <option value="">Tất cả</option>
-            <option value="hidden">Ẩn (Hidden)</option>
-            <option value="private">Chỉ định</option>
-            <option value="public">Công khai</option>
-          </select>
+          <div className="sm:col-span-4">
+            <select
+              value={visibilityFilter}
+              onChange={(e) => setVisibilityFilter(e.target.value)}
+              aria-label="Lọc theo trạng thái hiển thị bài tập"
+              className="noka-input !h-10 !px-3 !py-2 text-xs"
+            >
+              <option value="">Tất cả trạng thái</option>
+              <option value="hidden">Ẩn (Hidden)</option>
+              <option value="private">Chỉ định (Private)</option>
+              <option value="public">Công khai (Public)</option>
+            </select>
+          </div>
         </div>
         <div className="max-h-64 overflow-y-auto rounded border border-zinc-200 dark:border-zinc-700">
           {loading && results.length === 0 ? (
@@ -152,14 +154,14 @@ export const ContestProblemPicker: React.FC<Props> = ({ value, onChange }) => {
                   type="button"
                   key={p.id}
                   onClick={() => toggle(p)}
-                  className={`flex w-full items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 px-3 py-1.5 text-left text-sm last:border-b-0 hover:bg-zinc-50 dark:hover:bg-zinc-800 ${
+                  className={`flex w-full items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 px-3 py-2 text-left text-sm last:border-b-0 hover:bg-zinc-50 dark:hover:bg-zinc-800 ${
                     picked ? 'bg-[#2A5C99]/5 dark:bg-[#89B4E8]/10' : ''
                   }`}
                   title={picked ? 'Bỏ chọn' : 'Thêm vào kỳ thi'}
                 >
-                  <span className="w-10 shrink-0 font-mono text-xs text-zinc-400">#{p.id}</span>
-                  <span className="w-20 shrink-0 truncate font-mono text-xs">{p.code}</span>
-                  <span className="flex-1 truncate">{p.title}</span>
+                  <span className="min-w-[44px] shrink-0 font-mono text-xs text-zinc-400">#{p.id}</span>
+                  <span className="min-w-[84px] w-24 shrink-0 truncate font-mono text-xs font-medium">{p.code}</span>
+                  <span className="min-w-0 flex-1 truncate">{p.title}</span>
                   {visBadge && (
                     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${visBadge.cls}`}>
                       {visBadge.label}
@@ -175,8 +177,10 @@ export const ContestProblemPicker: React.FC<Props> = ({ value, onChange }) => {
 
       {/* Selected problems (ordered A, B, C...) */}
       <div>
-        <div className="mb-2 text-xs text-zinc-500">Đã chọn: {value.length} bài</div>
-        <div className="max-h-[17.5rem] overflow-y-auto rounded border border-zinc-200 dark:border-zinc-700">
+        <div className="mb-2.5 flex h-10 items-center text-xs text-zinc-500">
+          Đã chọn: <strong className="ml-1 font-mono text-zinc-800 dark:text-zinc-200">{value.length}</strong>&nbsp;bài
+        </div>
+        <div className="max-h-64 overflow-y-auto rounded border border-zinc-200 dark:border-zinc-700">
           {value.length === 0 ? (
             <div className="p-3 text-center text-xs text-zinc-500">Chưa chọn bài nào. Click vào bài ở danh sách bên trái để thêm.</div>
           ) : (
@@ -185,11 +189,13 @@ export const ContestProblemPicker: React.FC<Props> = ({ value, onChange }) => {
               return (
                 <div
                   key={p.id}
-                  className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 px-3 py-1.5 text-sm last:border-b-0"
+                  className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 px-3 py-2 text-sm last:border-b-0"
                 >
-                  <span className="w-6 shrink-0 font-mono font-semibold">{labelOf(idx)}</span>
-                  <span className="w-20 shrink-0 truncate font-mono text-xs">{p.code}</span>
-                  <span className="flex-1 truncate">{p.title}</span>
+                  <span className="inline-flex min-w-[28px] shrink-0 items-center justify-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                    {labelOf(idx)}
+                  </span>
+                  <span className="min-w-[84px] w-24 shrink-0 truncate font-mono text-xs font-medium">{p.code}</span>
+                  <span className="min-w-0 flex-1 truncate">{p.title}</span>
                   {visBadge && (
                     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${visBadge.cls}`}>
                       {visBadge.label}

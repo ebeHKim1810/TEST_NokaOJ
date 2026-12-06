@@ -831,17 +831,21 @@ def get_scoreboard(
             "full_name": p["full_name"],
             "display_name": (p.get("full_name") or "").strip() or p["username"],
             "solved": 0,
+            "solved_count": 0,
             "total_score": 0,
             "penalty": 0,
+            "total_penalty": 0,
             "problems": {
                 str(cp["problem_id"]): {
                     "label": cp["label"],
                     "solved": False,
                     "is_first_ac": False,
                     "attempts": 0,
+                    "wrong_attempts": 0,
                     "score": 0,
                     "max_score": int(cp["points"] or 0),
                     "time_min": 0,
+                    "penalty": 0,
                     "submitted": False,
                     "pending": False,
                 }
@@ -849,7 +853,8 @@ def get_scoreboard(
             },
         }
 
-    penalty_per_wrong = int(c.get("penalty_minutes") or 20)
+    raw_penalty_minutes = c.get("penalty_minutes")
+    penalty_per_wrong = 20 if raw_penalty_minutes is None else max(0, int(raw_penalty_minutes))
     seen_ids = set()
     first_ac_done = set()
     for s in subs:
@@ -862,14 +867,18 @@ def get_scoreboard(
         if uid not in board or pid not in board[uid]["problems"]:
             continue
         sub_dt = _parse_dt(s["created_at"])
+        # Strictly evaluate only submissions inside the official contest time window
+        if sub_dt < start_dt or sub_dt > end_dt:
+            continue
         if apply_freeze and freeze_cutoff and sub_dt >= freeze_cutoff:
             continue
         cell = board[uid]["problems"][pid]
-        verdict = s.get("verdict") or ""
+        verdict = (s.get("verdict") or "").upper()
         if verdict in ("PENDING", "JUDGING") or (s.get("status") and s["status"] != "COMPLETED"):
             if not cell["solved"]:
                 cell["pending"] = True
             continue
+        # Ignore any further attempts once the problem is already Accepted (first AC locks penalty & time)
         if cell["solved"]:
             continue
         cell["submitted"] = True
@@ -887,13 +896,20 @@ def get_scoreboard(
             if pid not in first_ac_done:
                 first_ac_done.add(pid)
                 cell["is_first_ac"] = True
-            mins = max(0, int((sub_dt - start_dt).total_seconds() // 60))
-            cell["time_min"] = mins
+            solve_minutes = max(0, int((sub_dt - start_dt).total_seconds() // 60))
+            wrong_attempts = int(cell["attempts"])
+            problem_penalty = solve_minutes + (wrong_attempts * penalty_per_wrong)
+            cell["time_min"] = solve_minutes
+            cell["wrong_attempts"] = wrong_attempts
+            cell["penalty"] = problem_penalty
             cell["score"] = max(cell["score"], scaled)
             board[uid]["solved"] += 1
-            board[uid]["penalty"] += mins + cell["attempts"] * penalty_per_wrong
+            board[uid]["solved_count"] = board[uid]["solved"]
+            board[uid]["penalty"] += problem_penalty
+            board[uid]["total_penalty"] = board[uid]["penalty"]
         elif verdict not in ("CE", "IE"):
             cell["attempts"] += 1
+            cell["wrong_attempts"] = cell["attempts"]
             cell["score"] = max(cell["score"], scaled)
 
     rows = []
@@ -902,14 +918,17 @@ def get_scoreboard(
             if cell["solved"]:
                 cell["pending"] = False
         entry["total_score"] = sum(cell["score"] for cell in entry["problems"].values())
+        entry["solved_count"] = entry["solved"]
+        entry["total_penalty"] = entry["penalty"]
         rows.append(entry)
-    rows.sort(key=lambda r: (-r["total_score"], -r["solved"], r["penalty"], r["username"]))
+    rows.sort(key=lambda r: (-r["total_score"], -r["solved"], r["total_penalty"], r["username"]))
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
 
     sb_res = {
         "contest_id": contest_id,
         "frozen": apply_freeze,
+        "penalty_minutes": penalty_per_wrong,
         "problems": c_problems,
         "max_total": sum(problem_points.values()),
         "standings": rows,

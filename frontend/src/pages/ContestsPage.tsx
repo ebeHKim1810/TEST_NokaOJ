@@ -1240,9 +1240,14 @@ export const ContestDetailPage: React.FC = () => {
                           <div className="font-mono text-[11px] text-zinc-400">@{row.username}</div>
                         )}
                       </td>
-                      <td className="text-right font-mono font-semibold">{row.solved}</td>
+                      <td className="text-right font-mono font-semibold">{row.solved_count ?? row.solved}</td>
                       <td className="text-right font-mono font-semibold">{row.total_score}</td>
-                      <td className="text-right font-mono text-xs text-zinc-500">{row.penalty}</td>
+                      <td
+                        className="text-right font-mono text-xs text-zinc-600 dark:text-zinc-300"
+                        title={`Tổng thời gian phạt (phút làm bài + ${board?.penalty_minutes ?? contest.penalty_minutes ?? 20} phút/lần nộp sai trước AC)`}
+                      >
+                        {row.total_penalty ?? row.penalty ?? 0}
+                      </td>
                       {(board?.problems || []).map((p: any) => {
                         const cell = row.problems?.[String(p.problem_id)];
                         if (!cell) {
@@ -1253,19 +1258,25 @@ export const ContestDetailPage: React.FC = () => {
                           );
                         }
                         if (cell.solved) {
+                          const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
+                          const attemptTag = wrongCnt > 0 ? `+${wrongCnt}` : '+';
+                          const penPerWrong = board?.penalty_minutes ?? contest.penalty_minutes ?? 20;
+                          const cellPenalty = cell.penalty ?? (cell.time_min + wrongCnt * penPerWrong);
+                          const acTitle = cell.is_first_ac
+                            ? `First AC · ${cell.time_min}m + ${wrongCnt}×${penPerWrong}m = ${cellPenalty}m phạt`
+                            : `AC · ${cell.time_min}m + ${wrongCnt}×${penPerWrong}m = ${cellPenalty}m phạt`;
                           if (cell.is_first_ac) {
                             return (
                               <td key={p.problem_id} className="text-center font-mono text-xs">
                                 <div
-                                  title="First AC (người giải đúng đầu tiên)"
+                                  title={acTitle}
                                   className="inline-flex flex-col items-center rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/80 px-2.5 py-0.5"
                                 >
                                   <span className="font-bold text-emerald-800 dark:text-emerald-200">
                                     {cell.score}
                                   </span>
                                   <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80">
-                                    {cell.attempts > 0 ? `+${cell.attempts} · ` : ''}
-                                    {cell.time_min}m
+                                    {attemptTag} · {cell.time_min}m
                                   </span>
                                 </div>
                               </td>
@@ -1273,15 +1284,17 @@ export const ContestDetailPage: React.FC = () => {
                           }
                           return (
                             <td key={p.problem_id} className="text-center font-mono text-xs">
-                              <div className="font-semibold text-[#1F6F45] dark:text-[#98DFB5]">{cell.score}</div>
-                              <div className="text-[10px] text-zinc-400">
-                                {cell.attempts > 0 ? `+${cell.attempts} · ` : ''}
-                                {cell.time_min}m
+                              <div title={acTitle}>
+                                <div className="font-semibold text-[#1F6F45] dark:text-[#98DFB5]">{cell.score}</div>
+                                <div className="text-[10px] text-zinc-400">
+                                  {attemptTag} · {cell.time_min}m
+                                </div>
                               </div>
                             </td>
                           );
                         }
                         if (cell.submitted) {
+                          const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
                           return (
                             <td key={p.problem_id} className="text-center font-mono text-xs">
                               <div
@@ -1293,8 +1306,8 @@ export const ContestDetailPage: React.FC = () => {
                               >
                                 {cell.score}
                               </div>
-                              {cell.attempts > 0 && (
-                                <div className="text-[10px] text-zinc-400">-{cell.attempts}</div>
+                              {wrongCnt > 0 && (
+                                <div className="text-[10px] text-zinc-400">-{wrongCnt}</div>
                               )}
                             </td>
                           );

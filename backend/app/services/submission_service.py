@@ -55,13 +55,19 @@ def _apply_submission_retention_policy(
     judged_at_iso: str,
 ) -> None:
     """
-    Enforces per-problem storage retention so at most 1 submission per (user_id, problem_id)
+    Enforces per-problem storage retention so at most 1 practice submission per (user_id, problem_id)
     remains in Neon PostgreSQL and Cloudflare R2:
-    - 'latest': keep the newest submission, delete all older ones from R2 + DB.
-    - 'best': keep the highest-scoring submission (tie -> keep newest). If the new attempt
-      scored strictly lower, cache an ephemeral 120s snapshot for UI feedback, then immediately
-      delete the new attempt from R2 + DB while preserving the existing best submission.
+    - Contest submissions (`contest_id IS NOT NULL`) are NEVER pruned here so every wrong attempt
+      before first AC and the first AC timestamp stay intact for accurate ICPC penalty & scoreboard.
+    - Practice submissions (`contest_id IS NULL`) only prune other practice submissions (`contest_id IS NULL`):
+      - 'latest': keep the newest submission, delete all older ones from R2 + DB.
+      - 'best': keep the highest-scoring submission (tie -> keep newest). If the new attempt
+        scored strictly lower, cache an ephemeral 120s snapshot for UI feedback, then immediately
+        delete the new attempt from R2 + DB while preserving the existing best submission.
     """
+    if sub.get("contest_id") is not None:
+        return
+
     mode = (problem.get("submission_retention_mode") or "latest").lower()
     sub_id = int(sub["id"])
     user_id = int(sub["user_id"])
@@ -71,7 +77,7 @@ def _apply_submission_retention_policy(
         """
         SELECT id, status, verdict, score, max_score, source_storage_key
         FROM submissions
-        WHERE user_id = %s AND problem_id = %s AND id != %s
+        WHERE user_id = %s AND problem_id = %s AND contest_id IS NULL AND id != %s
         ORDER BY id DESC
         """,
         (user_id, problem_id, sub_id),
