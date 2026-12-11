@@ -103,6 +103,7 @@ class JudgeEngine:
                     "compile_output": "",
                     "execution_time_ms": res.time_ms,
                     "memory_kb": res.memory_kb,
+                    "memory_used_mb": round(res.memory_kb / 1024.0, 2),
                     "checker_message": res.error_message,
                 }
             verdict = "OK"
@@ -130,6 +131,7 @@ class JudgeEngine:
                 "compile_output": "",
                 "execution_time_ms": res.time_ms,
                 "memory_kb": res.memory_kb,
+                "memory_used_mb": round(res.memory_kb / 1024.0, 2),
                 "checker_message": chk_msg,
             }
 

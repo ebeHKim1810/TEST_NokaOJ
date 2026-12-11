@@ -16,13 +16,24 @@ class TestJudgeEngineAndGenerator(unittest.TestCase):
 
     def test_cpp17_ac(self) -> None:
         code = """
-#include <iostream>
+#include <bits/stdc++.h>
 using namespace std;
-int main() { long long a, b; if (cin >> a >> b) cout << (a + b) << "\\n"; }
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+    long long a, b;
+    if (cin >> a >> b) cout << (a + b) << "\\n";
+    return 0;
+}
 """
-        res = self.judge.judge_submission(code, "cpp17", self.tcs, time_limit_ms=1000, memory_limit_mb=128)
+        # Simulate a bloated parent process (80 MB allocated in parent Python) while running a 64 MB problem
+        parent_bloat = bytearray(80 * 1024 * 1024)
+        self.assertGreater(len(parent_bloat), 0)
+        res = self.judge.judge_submission(code, "cpp17", self.tcs, time_limit_ms=1000, memory_limit_mb=64)
         self.assertEqual(res.verdict, "AC")
         self.assertEqual(res.score, 100)
+        # Child C++ binary RSS must NOT inherit parent's 80 MB RAM
+        self.assertLess(res.memory_kb, 32 * 1024)
 
     def test_cpp20_ac(self) -> None:
         code = """

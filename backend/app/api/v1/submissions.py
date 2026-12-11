@@ -299,6 +299,7 @@ def list_submissions(
     )
     active_id_set = set(active_ids)
     for r in rows:
+        r["memory_used_mb"] = round(int(r.get("memory_kb") or 0) / 1024.0, 2)
         r["code_blocked"] = bool(blocking) and (
             r.get("contest_id") is None or int(r["contest_id"]) not in active_id_set
         )
@@ -372,6 +373,7 @@ def get_submission_detail(
                     detail="Không được phép xem lại code cũ trong lúc đang tham gia kỳ thi.",
                 )
 
+    sub["memory_used_mb"] = round(int(sub.get("memory_kb") or 0) / 1024.0, 2)
     sub["source_code"] = storage.get_text(sub["source_storage_key"])
 
     raw_results = db.fetchall(

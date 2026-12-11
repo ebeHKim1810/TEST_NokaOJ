@@ -1,6 +1,8 @@
 """Compilation manager for C++17, C++20, and Python 3."""
 import os
+import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -28,7 +30,8 @@ class CompilerManager:
     ) -> CompileResult:
         spec = get_language(language_id)
         source_path = os.path.join(work_dir, f"{stem}{spec.extension}")
-        binary_path = os.path.join(work_dir, stem) if spec.is_compiled else None
+        binary_ext = ".exe" if os.name == "nt" else ""
+        binary_path = os.path.join(work_dir, f"{stem}{binary_ext}") if spec.is_compiled else None
 
         with open(source_path, "w", encoding="utf-8") as f:
             f.write(source_code)
@@ -38,11 +41,21 @@ class CompilerManager:
                 token.format(source=source_path, binary=binary_path or "")
                 for token in spec.compile_cmd
             ]
-            safe_env = {
-                "PATH": "/usr/local/bin:/usr/bin:/bin",
-                "LANG": "C.UTF-8",
-                "LC_ALL": "C.UTF-8",
-            }
+            if os.name == "nt":
+                if cmd and cmd[0] == "python3":
+                    cmd[0] = sys.executable
+                safe_env = {
+                    "PATH": os.environ.get("PATH", ""),
+                    "SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"),
+                    "TEMP": work_dir,
+                    "TMP": work_dir,
+                }
+            else:
+                safe_env = {
+                    "PATH": "/usr/local/bin:/usr/bin:/bin",
+                    "LANG": "C.UTF-8",
+                    "LC_ALL": "C.UTF-8",
+                }
             try:
                 proc = subprocess.run(
                     cmd,
