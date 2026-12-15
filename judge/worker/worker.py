@@ -12,7 +12,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from judge.checkers.checker import evaluate_compiled_custom_checker, evaluate_output
+from judge.checkers.checker import (
+    evaluate_compiled_custom_checker,
+    evaluate_output,
+    strip_all_whitespace,
+)
 from judge.compilers.compiler import CompilerManager
 from judge.sandbox.runner import SandboxRunner, create_exec_temp_dir
 
@@ -145,11 +149,8 @@ class JudgeEngine:
 
     @staticmethod
     def _normalize_output_for_match(text: str) -> str:
-        lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        trimmed = [ln.rstrip() for ln in lines]
-        while trimmed and trimmed[-1] == "":
-            trimmed.pop()
-        return "\n".join(trimmed)
+        """Ignore all whitespace & newlines to match Standard Checker 100%."""
+        return strip_all_whitespace(text)
 
     def run_custom(
         self,

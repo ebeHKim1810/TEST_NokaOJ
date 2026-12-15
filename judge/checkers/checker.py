@@ -1,6 +1,7 @@
-"""Output checkers: Standard (CRLF/LF & trailing-space safe), Strict, Float Tolerance, Custom Checker."""
+"""Output checkers: Standard (ignores all whitespaces & newlines), Strict, Float Tolerance, Custom Checker."""
 import math
 import os
+import re
 import tempfile
 from dataclasses import dataclass
 from typing import Optional
@@ -15,35 +16,22 @@ class CheckResult:
     message: str = ""
 
 
-def _normalize_standard(text: str) -> list[str]:
-    """
-    Normalize CRLF/CR to LF, strip trailing horizontal spaces per line,
-    and strip trailing blank lines without blindly ignoring internal whitespace.
-    """
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    lines = [line.rstrip(" \t") for line in normalized.split("\n")]
-    while lines and lines[-1] == "":
-        lines.pop()
-    return lines
+def strip_all_whitespace(text: str) -> str:
+    """Remove all whitespace characters (spaces, tabs, newlines, Unicode whitespace)."""
+    return re.sub(r"\s+", "", text or "")
 
 
 def check_standard(expected: str, actual: str) -> CheckResult:
-    exp_lines = _normalize_standard(expected)
-    act_lines = _normalize_standard(actual)
-    if exp_lines == act_lines:
+    norm_exp = strip_all_whitespace(expected)
+    norm_act = strip_all_whitespace(actual)
+    if norm_act == norm_exp:
         return CheckResult(True, "Output matched.")
-    if len(exp_lines) != len(act_lines):
-        return CheckResult(
-            False,
-            f"Line count mismatch: expected {len(exp_lines)} line(s), got {len(act_lines)}.",
-        )
-    for idx, (e, a) in enumerate(zip(exp_lines, act_lines), start=1):
-        if e != a:
-            return CheckResult(
-                False,
-                f"Mismatch on line {idx}: expected '{e[:80]}', got '{a[:80]}'.",
-            )
-    return CheckResult(False, "Wrong Answer.")
+    exp_preview = (expected or "").strip().replace("\r\n", "\n")[:80]
+    act_preview = (actual or "").strip().replace("\r\n", "\n")[:80]
+    return CheckResult(
+        False,
+        f"Wrong Answer: expected '{exp_preview}', got '{act_preview}'.",
+    )
 
 
 def check_strict(expected: str, actual: str) -> CheckResult:

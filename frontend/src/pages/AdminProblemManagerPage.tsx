@@ -688,7 +688,7 @@ export const AdminProblemManagerPage: React.FC = () => {
                   onChange={(e) => setForm({ ...form, checker_type: e.target.value })}
                   className="noka-input text-sm"
                 >
-                  <option value="standard">Tiêu chuẩn (so khớp từng dòng, bỏ khoảng trắng cuối dòng)</option>
+                  <option value="standard">Trình chấm tiêu chuẩn (Bỏ qua mọi khoảng trắng và dấu xuống dòng)</option>
                   <option value="strict">Nghiêm ngặt (khớp chính xác từng ký tự)</option>
                   <option value="float_tol">Số thực (sai số 1e-6)</option>
                   <option value="custom">Chấp nhận bất kỳ đáp án hợp lệ (Custom Checker — OK / NO)</option>
