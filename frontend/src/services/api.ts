@@ -401,6 +401,56 @@ export const api = {
     }
     return res.json();
   },
+  getContestProctoringSummary: (contestId: number | string) =>
+    request<any>(`/contests/${contestId}/proctoring/summary`),
+  getStudentProctoringTimeline: (contestId: number | string, userId: number | string) =>
+    request<any>(`/contests/${contestId}/proctoring/users/${userId}/timeline`),
+  deleteContestProctoringLogs: (
+    contestId: number | string,
+    payload: { password?: string; confirm_text?: string }
+  ) =>
+    request<{ deleted: boolean; contest_id: number; deleted_count: number }>(
+      `/contests/${contestId}/proctoring-logs`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify(payload),
+      }
+    ),
+  downloadContestProctoringReport: async (
+    contestId: number | string,
+    format: 'xlsx' | 'csv' | 'pdf'
+  ): Promise<string> => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(
+      `${BRAND_CONFIG.apiBaseUrl}/contests/${contestId}/proctoring/export?format=${format}`,
+      { method: 'GET', headers }
+    );
+    if (!res.ok) {
+      let msg = `Không thể xuất báo cáo (${res.status})`;
+      try {
+        const err = await res.json();
+        if (typeof err?.detail === 'string') msg = err.detail;
+      } catch {
+        // Ignore non-JSON error
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] || `HKKD_BaoCao_KyThi_${contestId}.${format}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return filename;
+  },
 
   // Classrooms & Assignments
   listClassrooms: () => request<any>('/classrooms', { cacheTtlMs: 20_000 }),

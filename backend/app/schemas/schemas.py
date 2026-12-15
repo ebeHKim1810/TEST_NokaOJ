@@ -222,6 +222,11 @@ class ProctoringEventBatchRequest(BaseModel):
     events: List[ProctoringEventItem] = Field(default_factory=list, max_length=50)
 
 
+class ContestProctoringDeleteRequest(BaseModel):
+    password: Optional[str] = Field(None, max_length=128)
+    confirm_text: Optional[str] = Field(None, max_length=64)
+
+
 class ContestCreateRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=200)
     description: str = ""

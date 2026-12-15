@@ -182,6 +182,127 @@ export interface ProctoringEventInput {
   created_at: string;
 }
 
+export interface ProctoringSummaryItem {
+  user_id: number;
+  rank: number;
+  username: string;
+  full_name: string;
+  display_name: string;
+  solved_count: number;
+  total_score: number;
+  total_penalty: number;
+  submission_count: number;
+  tab_switch_count: number;
+  window_blur_count: number;
+  exit_fullscreen_count: number;
+  total_away_seconds: number;
+  network_offline_count: number;
+  multi_device_count: number;
+  external_paste_count: number;
+  total_events: number;
+  last_event_at?: string | null;
+}
+
+export interface ProctoringSummaryResponse {
+  contest: {
+    id: number;
+    title: string;
+    start_time: string;
+    end_time: string;
+    status: string;
+    penalty_minutes: number;
+    proctoring_config: ProctoringConfig;
+    created_by?: number | null;
+  };
+  problems: Array<{
+    problem_id: number;
+    label: string;
+    points: number;
+    code: string;
+    title: string;
+  }>;
+  totals: {
+    total_participants: number;
+    total_log_count: number;
+    flagged_tab_switch_users: number;
+    flagged_blur_users: number;
+    flagged_fullscreen_users: number;
+    flagged_multi_device_users: number;
+    flagged_external_paste_users: number;
+    flagged_offline_users: number;
+    total_away_seconds_all: number;
+  };
+  items: ProctoringSummaryItem[];
+  can_delete_logs: boolean;
+  delete_confirm_code: string;
+}
+
+export interface TimelineEventItem {
+  uid: string;
+  kind: 'proctoring' | 'submission';
+  event_type: string;
+  label: string;
+  duration_seconds: number;
+  device_info: string;
+  details: string;
+  created_at: string;
+  submission_id?: number;
+  problem_label?: string;
+  problem_code?: string;
+  problem_title?: string;
+  language?: string;
+  verdict?: string;
+  score?: number;
+  max_score?: number;
+}
+
+export interface StudentSubmissionHistoryItem {
+  id: number;
+  problem_id: number;
+  problem_label: string;
+  problem_code: string;
+  problem_title: string;
+  language: string;
+  status: string;
+  verdict: string;
+  score: number;
+  max_score: number;
+  execution_time_ms: number;
+  memory_kb: number;
+  memory_used_mb: number;
+  created_at: string;
+}
+
+export interface StudentTimelineResponse {
+  contest_id: number;
+  contest_title: string;
+  user: {
+    id: number;
+    username: string;
+    full_name: string;
+    display_name: string;
+    email: string;
+  };
+  summary: {
+    rank: number;
+    solved_count: number;
+    total_score: number;
+    total_penalty: number;
+    submission_count: number;
+    tab_switch_count: number;
+    window_blur_count: number;
+    exit_fullscreen_count: number;
+    total_away_seconds: number;
+    network_offline_count: number;
+    multi_device_count: number;
+    external_paste_count: number;
+    total_events: number;
+  };
+  devices: string[];
+  timeline: TimelineEventItem[];
+  submissions: StudentSubmissionHistoryItem[];
+}
+
 export interface ContestItem {
   id: number;
   title: string;

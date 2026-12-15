@@ -1,10 +1,11 @@
 """Contests & Scoreboard API (/api/v1/contests)."""
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi.responses import Response, StreamingResponse
 
 from backend.app.core.audit import record_audit_log
 from backend.app.core.cache import app_cache, invalidate_contest_caches
@@ -36,14 +37,23 @@ from backend.app.core.security import (
     is_staff,
     load_user_by_id,
     require_roles,
+    verify_password,
 )
 from backend.app.schemas.schemas import (
     ContestAddClassroomRequest,
     ContestAddUsersRequest,
     ContestCreateRequest,
     ContestJoinRequest,
+    ContestProctoringDeleteRequest,
     ContestUpdateRequest,
     ProctoringEventBatchRequest,
+)
+from backend.app.services.proctoring_report import (
+    build_proctoring_summary_data,
+    build_student_timeline_data,
+    export_contest_report_csv,
+    export_contest_report_pdf,
+    export_contest_report_xlsx,
 )
 
 router = APIRouter(prefix="/contests", tags=["Contests"])
@@ -756,27 +766,16 @@ async def stream_contest_standings(
     )
 
 
-@router.get("/{contest_id}/scoreboard")
-@router.get("/{contest_id}/standings")
-def get_scoreboard(
-    contest_id: int,
-    current_user: Optional[dict] = Depends(get_optional_user),
-    db: Database = Depends(get_db),
-):
-    c = _get_contest_or_404(db, contest_id)
-    ensure_contest_access(db, c, current_user)
-    ensure_contest_password_verified(db, c, current_user)
-    if not c["is_scoreboard_enabled"] and not is_staff(current_user):
-        raise HTTPException(status_code=403, detail="Scoreboard is disabled for this contest.")
-
+def _compute_scoreboard_data(
+    db: Database,
+    c: Dict[str, Any],
+    apply_freeze: bool = False,
+) -> Dict[str, Any]:
+    contest_id = int(c["id"])
     start_dt = _parse_dt(c["start_time"])
     end_dt = _parse_dt(c["end_time"])
     freeze_mins = int(c.get("freeze_before_end_minutes") or 0)
     freeze_cutoff = end_dt - timedelta(minutes=freeze_mins) if freeze_mins > 0 else None
-    now = datetime.now(timezone.utc)
-    apply_freeze = bool(
-        freeze_cutoff and not is_staff(current_user) and start_dt <= now <= end_dt and now >= freeze_cutoff
-    )
 
     sb_cache_key = f"scoreboard:{contest_id}:{'frozen' if apply_freeze else 'live'}"
     cached_sb = app_cache.get(sb_cache_key)
@@ -954,6 +953,30 @@ def get_scoreboard(
     return sb_res
 
 
+@router.get("/{contest_id}/scoreboard")
+@router.get("/{contest_id}/standings")
+def get_scoreboard(
+    contest_id: int,
+    current_user: Optional[dict] = Depends(get_optional_user),
+    db: Database = Depends(get_db),
+):
+    c = _get_contest_or_404(db, contest_id)
+    ensure_contest_access(db, c, current_user)
+    ensure_contest_password_verified(db, c, current_user)
+    if not c["is_scoreboard_enabled"] and not is_staff(current_user):
+        raise HTTPException(status_code=403, detail="Scoreboard is disabled for this contest.")
+
+    start_dt = _parse_dt(c["start_time"])
+    end_dt = _parse_dt(c["end_time"])
+    freeze_mins = int(c.get("freeze_before_end_minutes") or 0)
+    freeze_cutoff = end_dt - timedelta(minutes=freeze_mins) if freeze_mins > 0 else None
+    now = datetime.now(timezone.utc)
+    apply_freeze = bool(
+        freeze_cutoff and not is_staff(current_user) and start_dt <= now <= end_dt and now >= freeze_cutoff
+    )
+    return _compute_scoreboard_data(db, c, apply_freeze=apply_freeze)
+
+
 def _parse_event_timestamp(raw: Optional[str], start_dt: datetime, now: datetime) -> datetime:
     """Parse client event timestamp safely, clamping it into a sane exam window."""
     if not raw:
@@ -1064,3 +1087,154 @@ def ingest_proctoring_events(
         "accepted": len(rows_to_insert),
         "multi_device_detected": multi_device_detected,
     }
+
+
+def _can_delete_proctoring_logs(contest: Dict[str, Any], user: dict) -> bool:
+    roles = user.get("roles") or []
+    if "admin" in roles:
+        return True
+    created_by = contest.get("created_by")
+    return created_by is not None and int(created_by) == int(user["id"])
+
+
+@router.get("/{contest_id}/proctoring/summary")
+def get_contest_proctoring_summary(
+    contest_id: int,
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+):
+    """Returns full contest proctoring summary combined with standings for Teachers & Admins."""
+    c = _get_contest_or_404(db, contest_id)
+    c["status"] = _contest_status(c)
+    scoreboard = _compute_scoreboard_data(db, c, apply_freeze=False)
+    data = build_proctoring_summary_data(db, c, scoreboard)
+    data["can_delete_logs"] = _can_delete_proctoring_logs(c, current_user)
+    data["delete_confirm_code"] = f"XOA-GIAM-SAT-{contest_id}"
+    return data
+
+
+@router.get("/{contest_id}/proctoring/users/{user_id}/timeline")
+def get_student_proctoring_timeline(
+    contest_id: int,
+    user_id: int,
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+):
+    """Returns chronological behavior timeline & full contest submission history for one student."""
+    c = _get_contest_or_404(db, contest_id)
+    c["status"] = _contest_status(c)
+    scoreboard = _compute_scoreboard_data(db, c, apply_freeze=False)
+    data = build_student_timeline_data(db, c, scoreboard, user_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy học sinh này.")
+    return data
+
+
+@router.delete("/{contest_id}/proctoring-logs")
+def delete_contest_proctoring_logs(
+    contest_id: int,
+    request: Request,
+    payload: Optional[ContestProctoringDeleteRequest] = Body(default=None),
+    password: Optional[str] = Query(default=None),
+    confirm_text: Optional[str] = Query(default=None),
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+):
+    """
+    Permanently deletes all proctoring logs for `contest_id` from Neon PostgreSQL.
+    Restricted to Admin or Contest Creator; requires EITHER valid current login password
+    OR exact confirmation string `XOA-GIAM-SAT-{contest_id}`.
+    """
+    c = _get_contest_or_404(db, contest_id)
+    if not _can_delete_proctoring_logs(c, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Chỉ Admin hoặc giáo viên tạo kỳ thi này mới có quyền xóa dữ liệu giám sát.",
+        )
+
+    eff_password = (payload.password if payload is not None else password) or ""
+    eff_confirm = ((payload.confirm_text if payload is not None else confirm_text) or "").strip()
+    expected_code = f"XOA-GIAM-SAT-{contest_id}"
+
+    verified = False
+    if eff_password:
+        user_row = db.fetchone(
+            "SELECT password_hash FROM users WHERE id = %s AND deleted_at IS NULL",
+            (int(current_user["id"]),),
+        )
+        if not user_row or not verify_password(eff_password, user_row["password_hash"]):
+            raise HTTPException(
+                status_code=403,
+                detail="Mật khẩu tài khoản không chính xác.",
+            )
+        verified = True
+    elif eff_confirm:
+        if eff_confirm != expected_code:
+            raise HTTPException(
+                status_code=400,
+                detail=f'Chuỗi xác nhận không khớp. Vui lòng nhập chính xác "{expected_code}".',
+            )
+        verified = True
+
+    if not verified:
+        raise HTTPException(
+            status_code=400,
+            detail=f'Vui lòng nhập mật khẩu đăng nhập hoặc chuỗi xác nhận "{expected_code}".',
+        )
+
+    deleted_count = db.execute(
+        "DELETE FROM contest_proctoring_logs WHERE contest_id = %s",
+        (contest_id,),
+    )
+    record_audit_log(
+        db,
+        current_user["id"],
+        "contest.proctoring_logs.delete",
+        "contest",
+        str(contest_id),
+        get_client_ip(request),
+        {"deleted_count": int(deleted_count)},
+    )
+    app_cache.invalidate_prefix("admin_storage_stats:")
+    return {
+        "deleted": True,
+        "contest_id": contest_id,
+        "deleted_count": int(deleted_count),
+    }
+
+
+@router.get("/{contest_id}/proctoring/export")
+def export_contest_proctoring_report(
+    contest_id: int,
+    format: Literal["xlsx", "csv", "pdf"] = Query(default="xlsx"),
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+):
+    """Exports full Contest Standings & Proctoring Audit Report as XLSX, CSV (UTF-8 BOM), or PDF."""
+    c = _get_contest_or_404(db, contest_id)
+    c["status"] = _contest_status(c)
+    scoreboard = _compute_scoreboard_data(db, c, apply_freeze=False)
+
+    slug_title = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(c.get("title") or "contest")).strip("_")[:40] or "contest"
+    base_name = f"HKKD_BaoCao_KyThi_{contest_id}_{slug_title}"
+
+    if format == "xlsx":
+        content = export_contest_report_xlsx(db, c, scoreboard)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.xlsx"'},
+        )
+    if format == "csv":
+        content = export_contest_report_csv(db, c, scoreboard)
+        return Response(
+            content=content,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.csv"'},
+        )
+    content = export_contest_report_pdf(db, c, scoreboard)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{base_name}.pdf"'},
+    )

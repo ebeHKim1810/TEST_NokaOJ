@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -36,6 +37,7 @@ import {
 } from '../components/ProctoringConfigEditor';
 import { useContestProctoring } from '../hooks/useContestProctoring';
 import { ContestProctoringBanner } from '../components/ContestProctoringBanner';
+import { ContestProctoringPanel } from '../components/ContestProctoringPanel';
 
 /** Format a Date or ISO string to local `YYYY-MM-DDTHH:mm` for datetime-local inputs. */
 function toDateTimeLocal(input: Date | string): string {
@@ -614,8 +616,14 @@ export const ContestDetailPage: React.FC = () => {
   });
 
   const initialTab = searchParams.get('tab');
-  const [tab, setTab] = useState<'problems' | 'scoreboard' | 'access'>(
-    initialTab === 'scoreboard' ? 'scoreboard' : initialTab === 'access' ? 'access' : 'problems'
+  const [tab, setTab] = useState<'problems' | 'scoreboard' | 'access' | 'proctoring'>(
+    initialTab === 'scoreboard'
+      ? 'scoreboard'
+      : initialTab === 'access'
+      ? 'access'
+      : initialTab === 'proctoring'
+      ? 'proctoring'
+      : 'problems'
   );
 
   const loadScoreboard = useCallback(
@@ -736,7 +744,7 @@ export const ContestDetailPage: React.FC = () => {
     };
   }, [tab, id, contest?.status, contest?.requires_password, loadScoreboard]);
 
-  const switchTab = (next: 'problems' | 'scoreboard' | 'access') => {
+  const switchTab = (next: 'problems' | 'scoreboard' | 'access' | 'proctoring') => {
     setTab(next);
     if (next === 'problems') setSearchParams({}, { replace: true });
     else setSearchParams({ tab: next }, { replace: true });
@@ -1196,17 +1204,30 @@ export const ContestDetailPage: React.FC = () => {
                 Bảng xếp hạng {board?.frozen && <Lock className="inline h-3.5 w-3.5 ml-1" />}
               </button>
               {isStaff && (
-                <button
-                  onClick={() => switchTab('access')}
-                  className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 transition-colors duration-200"
-                  style={
-                    tab === 'access'
-                      ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
-                      : { borderColor: 'transparent', color: 'var(--text-muted)' }
-                  }
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" /> Thí sinh & Lớp học
-                </button>
+                <>
+                  <button
+                    onClick={() => switchTab('access')}
+                    className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 transition-colors duration-200"
+                    style={
+                      tab === 'access'
+                        ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
+                        : { borderColor: 'transparent', color: 'var(--text-muted)' }
+                    }
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" /> Thí sinh &amp; Lớp học
+                  </button>
+                  <button
+                    onClick={() => switchTab('proctoring')}
+                    className="px-3.5 py-2.5 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 transition-colors duration-200"
+                    style={
+                      tab === 'proctoring'
+                        ? { borderColor: 'var(--accent)', color: 'var(--text-primary)', fontWeight: 600 }
+                        : { borderColor: 'transparent', color: 'var(--text-muted)' }
+                    }
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" /> Giám sát &amp; Thống kê
+                  </button>
+                </>
               )}
             </div>
 
@@ -1301,6 +1322,8 @@ export const ContestDetailPage: React.FC = () => {
             </div>
           ) : tab === 'access' && isStaff ? (
             <ContestAccessPanel contestId={contest.id} onUpdated={load} />
+          ) : tab === 'proctoring' && isStaff ? (
+            <ContestProctoringPanel contestId={contest.id} />
           ) : (
             /* Restored Original Contest Standings UI from main */
             <div className="space-y-2">
