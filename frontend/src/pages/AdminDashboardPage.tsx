@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
   Database,
@@ -117,6 +118,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     useState<AmbientEffect>(defaultAmbientEffect);
   const [savingUiMode, setSavingUiMode] = useState(false);
   const [logs, setLogs] = useState<any[]>([]);
+  const [auditTotal, setAuditTotal] = useState<number>(0);
+  const [selectedAuditIds, setSelectedAuditIds] = useState<number[]>([]);
+  const [showAuditCleanupModal, setShowAuditCleanupModal] = useState(false);
+  const [auditDeleteMode, setAuditDeleteMode] = useState<'all' | 'older_than' | 'selected'>('all');
+  const [auditOlderDays, setAuditOlderDays] = useState<number>(30);
+  const [auditConfirmInput, setAuditConfirmInput] = useState('');
+  const [deletingAudit, setDeletingAudit] = useState(false);
   const [newUser, setNewUser] = useState({
     username: '',
     email: '',
@@ -205,7 +213,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           }
         })
         .catch(() => {});
-      api.listAuditLogs().then((r) => setLogs(r.items || [])).catch(() => {});
+      api
+        .listAuditLogs()
+        .then((r) => {
+          const rows = r.items || [];
+          setLogs(rows);
+          setAuditTotal(typeof r.total === 'number' ? r.total : rows.length);
+        })
+        .catch(() => {});
     }
   }, [isAdmin, isStaff]);
 
@@ -227,6 +242,78 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       );
     });
   }, [users, userSearch, roleFilter]);
+
+  const loadAuditLogs = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const r = await api.listAuditLogs();
+      const rows = r.items || [];
+      setLogs(rows);
+      setAuditTotal(typeof r.total === 'number' ? r.total : rows.length);
+    } catch {
+      // Ignore transient error
+    }
+  }, [isAdmin]);
+
+  const toggleSelectAuditRow = (id: number) => {
+    setSelectedAuditIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllAuditRows = () => {
+    if (logs.length === 0) return;
+    const allIds = logs.map((l) => Number(l.id));
+    if (selectedAuditIds.length === allIds.length) {
+      setSelectedAuditIds([]);
+    } else {
+      setSelectedAuditIds(allIds);
+    }
+  };
+
+  const openAuditCleanupModal = () => {
+    setAuditDeleteMode(selectedAuditIds.length > 0 ? 'selected' : 'all');
+    setAuditConfirmInput('');
+    setShowAuditCleanupModal(true);
+  };
+
+  const handleConfirmDeleteAuditLogs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (auditConfirmInput.trim() !== 'XOA AUDIT LOG') {
+      toast('Vui lòng gõ chính xác "XOA AUDIT LOG" để xác nhận.', 'error');
+      return;
+    }
+    if (auditDeleteMode === 'selected' && selectedAuditIds.length === 0) {
+      toast('Chưa có dòng Audit Log nào được chọn.', 'error');
+      return;
+    }
+    setDeletingAudit(true);
+    try {
+      const payload =
+        auditDeleteMode === 'all'
+          ? { confirm_text: auditConfirmInput.trim(), delete_all: true }
+          : auditDeleteMode === 'selected'
+          ? { confirm_text: auditConfirmInput.trim(), ids: selectedAuditIds }
+          : {
+              confirm_text: auditConfirmInput.trim(),
+              older_than_days: Math.max(0, Math.trunc(Number(auditOlderDays) || 0)),
+            };
+      const res = await api.deleteAuditLogs(payload);
+      toast(
+        `Đã xóa vĩnh viễn ${res.deleted_count} bản ghi Audit Log khỏi Database (còn lại ${res.remaining_count}).`,
+        'success'
+      );
+      setShowAuditCleanupModal(false);
+      setAuditConfirmInput('');
+      setSelectedAuditIds([]);
+      await loadAuditLogs();
+      await loadStorageStats(true);
+    } catch (err: any) {
+      toast(err?.message || 'Không thể xóa Audit Log.', 'error');
+    } finally {
+      setDeletingAudit(false);
+    }
+  };
 
   const handleSelectTab = (nextTab: AdminTab) => {
     setTab(nextTab);
@@ -1084,31 +1171,284 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       )}
 
       {tab === 'audit' && isAdmin && (
-        <div className="noka-section overflow-x-auto">
-          <table className="noka-table text-xs">
-            <thead>
-              <tr>
-                <th>Thời gian</th>
-                <th>User</th>
-                <th>Hành động</th>
-                <th>Đối tượng</th>
-                <th>IP</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((l) => (
-                <tr key={l.id}>
-                  <td className="font-mono text-zinc-500">{new Date(l.created_at).toLocaleString()}</td>
-                  <td className="font-medium">{l.username || 'system'}</td>
-                  <td className="font-mono">{l.action}</td>
-                  <td className="font-mono text-zinc-500">
-                    {l.entity_type} #{l.entity_id}
-                  </td>
-                  <td className="font-mono text-zinc-500">{l.ip_address}</td>
+        <div className="space-y-3">
+          <div className="noka-section p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Nhật ký thao tác hệ thống (Audit Logs)
+                </h2>
+                <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {auditTotal.toLocaleString('vi-VN')} bản ghi trong DB
+                </span>
+                {selectedAuditIds.length > 0 && (
+                  <span className="rounded-md border border-rose-300 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                    Đang chọn {selectedAuditIds.length} dòng
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                Hiển thị tối đa 100 bản ghi mới nhất. Dọn dẹp log cũ giúp giải phóng trực tiếp dung lượng Neon PostgreSQL.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadAuditLogs()}
+                className="noka-btn-secondary py-1.5 px-3 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Tải lại
+              </button>
+              <button
+                type="button"
+                onClick={openAuditCleanupModal}
+                disabled={auditTotal === 0 && logs.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 active:scale-[0.98] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-all disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Xóa Audit Log / Dọn dẹp Database
+              </button>
+            </div>
+          </div>
+
+          <div className="noka-section overflow-x-auto">
+            <table className="noka-table text-xs">
+              <thead>
+                <tr>
+                  <th className="w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả Audit Log đang hiển thị"
+                      checked={logs.length > 0 && selectedAuditIds.length === logs.length}
+                      onChange={toggleSelectAllAuditRows}
+                      className="rounded border-stone-300 dark:border-zinc-700 accent-rose-600"
+                    />
+                  </th>
+                  <th>Thời gian</th>
+                  <th>User</th>
+                  <th>Hành động</th>
+                  <th>Đối tượng</th>
+                  <th>IP</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm text-[var(--text-muted)]">
+                      Bảng Audit Log đang trống.
+                    </td>
+                  </tr>
+                ) : (
+                  logs.map((l) => {
+                    const rowId = Number(l.id);
+                    const checked = selectedAuditIds.includes(rowId);
+                    return (
+                      <tr key={l.id} className={checked ? 'bg-rose-50/50 dark:bg-rose-950/20' : ''}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSelectAuditRow(rowId)}
+                            className="rounded border-stone-300 dark:border-zinc-700 accent-rose-600"
+                          />
+                        </td>
+                        <td className="font-mono text-zinc-500">{new Date(l.created_at).toLocaleString()}</td>
+                        <td className="font-medium">{l.username || 'system'}</td>
+                        <td className="font-mono">{l.action}</td>
+                        <td className="font-mono text-zinc-500">
+                          {l.entity_type} #{l.entity_id}
+                        </td>
+                        <td className="font-mono text-zinc-500">{l.ip_address}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {showAuditCleanupModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
+          <div className="animate-scale-in w-full max-w-lg rounded-2xl border border-rose-300/60 dark:border-rose-900/60 bg-[var(--bg-surface)] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-600 text-white shrink-0">
+                  <AlertTriangle className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
+                    Xóa vĩnh viễn Audit Log khỏi Database
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Hành động này không thể hoàn tác. Dữ liệu sẽ bị xóa trực tiếp khỏi Neon PostgreSQL.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingAudit}
+                onClick={() => setShowAuditCleanupModal(false)}
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDeleteAuditLogs} className="space-y-4">
+              <div className="space-y-2">
+                <label className="noka-label">Phạm vi dọn dẹp</label>
+                <div className="grid grid-cols-1 gap-2">
+                  <label
+                    className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                      auditDeleteMode === 'all'
+                        ? 'border-rose-500 bg-rose-50/60 dark:bg-rose-950/25'
+                        : 'border-[var(--border)] bg-[var(--bg-subtle)]/40'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="auditDeleteMode"
+                      checked={auditDeleteMode === 'all'}
+                      onChange={() => setAuditDeleteMode('all')}
+                      className="mt-0.5 accent-rose-600"
+                    />
+                    <div className="text-xs">
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        Xóa toàn bộ bảng Audit Log ({auditTotal.toLocaleString('vi-VN')} bản ghi)
+                      </div>
+                      <div className="text-[var(--text-muted)]">
+                        Xóa sạch 100% lịch sử nhật ký thao tác để giải phóng tối đa bộ nhớ Neon DB.
+                      </div>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                      auditDeleteMode === 'older_than'
+                        ? 'border-rose-500 bg-rose-50/60 dark:bg-rose-950/25'
+                        : 'border-[var(--border)] bg-[var(--bg-subtle)]/40'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="auditDeleteMode"
+                      checked={auditDeleteMode === 'older_than'}
+                      onChange={() => setAuditDeleteMode('older_than')}
+                      className="mt-0.5 accent-rose-600"
+                    />
+                    <div className="text-xs flex-1 space-y-2">
+                      <div>
+                        <div className="font-semibold text-[var(--text-primary)]">
+                          Xóa các bản ghi cũ hơn X ngày
+                        </div>
+                        <div className="text-[var(--text-muted)]">
+                          Giữ lại nhật ký gần đây, chỉ xóa log đã cũ để tối ưu dung lượng.
+                        </div>
+                      </div>
+                      {auditDeleteMode === 'older_than' && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {[7, 30, 90].map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => setAuditOlderDays(d)}
+                              className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                                auditOlderDays === d
+                                  ? 'border-rose-500 bg-rose-600 text-white'
+                                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              &gt; {d} ngày
+                            </button>
+                          ))}
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={36500}
+                              value={auditOlderDays}
+                              onChange={(e) => setAuditOlderDays(Number(e.target.value))}
+                              className="noka-input w-20 py-1 px-2 font-mono text-xs"
+                            />
+                            <span className="text-[11px] text-[var(--text-muted)]">ngày</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                      selectedAuditIds.length === 0
+                        ? 'opacity-50 cursor-not-allowed border-[var(--border)] bg-[var(--bg-subtle)]/30'
+                        : auditDeleteMode === 'selected'
+                        ? 'cursor-pointer border-rose-500 bg-rose-50/60 dark:bg-rose-950/25'
+                        : 'cursor-pointer border-[var(--border)] bg-[var(--bg-subtle)]/40'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="auditDeleteMode"
+                      disabled={selectedAuditIds.length === 0}
+                      checked={auditDeleteMode === 'selected'}
+                      onChange={() => setAuditDeleteMode('selected')}
+                      className="mt-0.5 accent-rose-600"
+                    />
+                    <div className="text-xs">
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        Xóa các dòng đang tích chọn ({selectedAuditIds.length} dòng)
+                      </div>
+                      <div className="text-[var(--text-muted)]">
+                        {selectedAuditIds.length === 0
+                          ? 'Hãy tích chọn các dòng trong bảng trước nếu muốn dùng chế độ này.'
+                          : 'Chỉ xóa vĩnh viễn các bản ghi bạn đã đánh dấu trong bảng.'}
+                      </div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-rose-300/70 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 p-3.5 space-y-2">
+                <label className="block text-xs font-semibold text-rose-900 dark:text-rose-200">
+                  Nhập chính xác cụm từ{' '}
+                  <code className="rounded bg-rose-200/80 dark:bg-rose-900/80 px-1.5 py-0.5 font-mono text-rose-950 dark:text-rose-100">
+                    XOA AUDIT LOG
+                  </code>{' '}
+                  để xác nhận xóa vĩnh viễn:
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={auditConfirmInput}
+                  onChange={(e) => setAuditConfirmInput(e.target.value)}
+                  placeholder="XOA AUDIT LOG"
+                  className="noka-input font-mono text-sm tracking-wider"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deletingAudit}
+                  onClick={() => setShowAuditCleanupModal(false)}
+                  className="noka-btn-secondary text-xs"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={deletingAudit || auditConfirmInput.trim() !== 'XOA AUDIT LOG'}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {deletingAudit ? 'Đang xóa khỏi Database...' : 'Xóa vĩnh viễn khỏi Database'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

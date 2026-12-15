@@ -208,6 +208,17 @@ CREATE TABLE IF NOT EXISTS contest_access (
     PRIMARY KEY (contest_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS contest_proctoring_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contest_id INTEGER NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_type VARCHAR(48) NOT NULL,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    device_info TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS submissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -272,6 +283,8 @@ CREATE INDEX IF NOT EXISTS idx_testcases_problem ON testcases(problem_id, order_
 CREATE INDEX IF NOT EXISTS idx_submissions_user ON submissions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_submissions_problem ON submissions(problem_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_submission_results_sub ON submission_results(submission_id);
+CREATE INDEX IF NOT EXISTS idx_proctoring_logs_contest_user ON contest_proctoring_logs(contest_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_proctoring_logs_created_at ON contest_proctoring_logs(created_at);
 
 INSERT OR IGNORE INTO roles (name, description) VALUES
     ('admin', 'Toan quyen quan tri he thong'),
@@ -480,6 +493,8 @@ class Database:
                     conn.execute("ALTER TABLE contests ADD COLUMN block_old_code BOOLEAN NOT NULL DEFAULT 1")
                 if "password" not in cols:
                     conn.execute("ALTER TABLE contests ADD COLUMN password VARCHAR(100) NULL")
+                if "proctoring_config" not in cols:
+                    conn.execute("ALTER TABLE contests ADD COLUMN proctoring_config TEXT NOT NULL DEFAULT '{}'")
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> Optional[Dict[str, Any]]:
         q = self._adapt_query(sql)
@@ -529,6 +544,23 @@ class Database:
                 else:
                     cur = conn.execute(q, params)
                     return cur.rowcount
+
+        return self._run_with_pg_retry(_op)
+
+    def executemany(self, sql: str, params_seq: Sequence[Sequence[Any]]) -> int:
+        if not params_seq:
+            return 0
+        q = self._adapt_query(sql)
+
+        def _op() -> int:
+            with self.connection() as conn:
+                if self.is_postgres:
+                    with conn.cursor() as cur:
+                        cur.executemany(q, params_seq)
+                        return len(params_seq)
+                else:
+                    conn.executemany(q, params_seq)
+                    return len(params_seq)
 
         return self._run_with_pg_retry(_op)
 

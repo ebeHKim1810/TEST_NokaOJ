@@ -1,9 +1,9 @@
 """Admin & System Configuration API (/api/v1/admin)."""
 import os
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 from backend.app.api.v1.users import _list_users_impl, _update_user_impl
 from backend.app.core.audit import record_audit_log
@@ -13,6 +13,7 @@ from backend.app.core.database import Database, get_db
 from backend.app.core.security import get_client_ip, require_roles
 from backend.app.core.storage import BaseStorage, get_storage
 from backend.app.schemas.schemas import (
+    AuditLogDeleteRequest,
     SystemSettingsUpdateRequest,
     UIThemeUpdateRequest,
     UserUpdateRequest,
@@ -264,6 +265,9 @@ def update_admin_ui_theme(
     }
 
 
+AUDIT_DELETE_CONFIRM_TEXT = "XOA AUDIT LOG"
+
+
 @router.get("/audit-logs")
 def list_audit_logs(
     limit: int = 100,
@@ -280,7 +284,68 @@ def list_audit_logs(
         """,
         (min(500, max(1, limit)),),
     )
-    return {"items": rows}
+    cnt_row = db.fetchone("SELECT COUNT(*) AS cnt FROM audit_logs")
+    total = int(cnt_row["cnt"]) if cnt_row else len(rows)
+    return {"items": rows, "total": total}
+
+
+@router.delete("/audit-logs")
+def delete_audit_logs(
+    payload: Optional[AuditLogDeleteRequest] = Body(default=None),
+    confirm_text: Optional[str] = Query(default=None),
+    delete_all: bool = Query(default=False),
+    older_than_days: Optional[int] = Query(default=None, ge=0, le=36500),
+    ids: Optional[List[int]] = Query(default=None),
+    current_user: dict = Depends(require_roles("admin")),
+    db: Database = Depends(get_db),
+):
+    """
+    Permanently hard-deletes rows from `audit_logs` in Neon PostgreSQL to reclaim space.
+    Requires explicit server-side confirmation string `confirm_text == "XOA AUDIT LOG"`.
+    Supports deleting all logs, logs older than X days, or specific selected IDs.
+    """
+    eff_confirm = (payload.confirm_text if payload is not None else (confirm_text or "")).strip()
+    if eff_confirm != AUDIT_DELETE_CONFIRM_TEXT:
+        raise HTTPException(
+            status_code=400,
+            detail=f'Chuỗi xác nhận không khớp. Vui lòng nhập chính xác "{AUDIT_DELETE_CONFIRM_TEXT}".',
+        )
+
+    eff_delete_all = bool(payload.delete_all) if payload is not None else bool(delete_all)
+    eff_older_days = payload.older_than_days if payload is not None else older_than_days
+    eff_ids = payload.ids if payload is not None else ids
+    clean_ids = sorted({int(x) for x in (eff_ids or []) if int(x) > 0})
+
+    if not eff_delete_all and eff_older_days is None and not clean_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Vui lòng chọn điều kiện xóa (xóa toàn bộ, cũ hơn X ngày, hoặc chọn dòng cụ thể).",
+        )
+
+    deleted_count = 0
+    if eff_delete_all:
+        deleted_count = db.execute("DELETE FROM audit_logs")
+    elif clean_ids:
+        ph = ", ".join(["%s"] * len(clean_ids))
+        deleted_count = db.execute(f"DELETE FROM audit_logs WHERE id IN ({ph})", tuple(clean_ids))
+    elif eff_older_days is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=int(eff_older_days))
+        cutoff_param = cutoff if db.is_postgres else cutoff.strftime("%Y-%m-%d %H:%M:%S")
+        deleted_count = db.execute(
+            "DELETE FROM audit_logs WHERE created_at < %s",
+            (cutoff_param,),
+        )
+
+    rem_row = db.fetchone("SELECT COUNT(*) AS cnt FROM audit_logs")
+    remaining_count = int(rem_row["cnt"]) if rem_row else 0
+
+    # Invalidate storage usage cache so Neon DB card reflects freed space immediately
+    app_cache.invalidate_prefix("admin_storage_stats:")
+    return {
+        "deleted": True,
+        "deleted_count": int(deleted_count),
+        "remaining_count": remaining_count,
+    }
 
 
 @router.get("/users")

@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import Editor from '@monaco-editor/react';
+import Editor, { OnMount } from '@monaco-editor/react';
 import {
   Play,
   Send,
@@ -26,7 +26,13 @@ import { useApp } from '../stores/AppContext';
 import { DifficultyBadge, VerdictBadge } from '../components/StatusBadge';
 import { MarkdownLatex } from '../components/MarkdownLatex';
 import { DeleteProblemConfirmDialog } from '../components/DeleteProblemConfirmDialog';
-import { LanguageId, ProblemDetail, ProblemSample } from '../types';
+import { ContestProctoringBanner } from '../components/ContestProctoringBanner';
+import {
+  matchesInternalClipboard,
+  setInternalClipboard,
+  useContestProctoring,
+} from '../hooks/useContestProctoring';
+import { LanguageId, ProblemDetail, ProblemSample, ProctoringConfig } from '../types';
 
 type SurfaceMode = 'light' | 'dark' | 'auto';
 
@@ -126,7 +132,12 @@ export const ProblemDetailPage: React.FC = () => {
   const { isDarkTheme, uiMode, user, isStaff, toast } = useApp();
 
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
-  const [contestInfo, setContestInfo] = useState<{ id: number; title: string } | null>(null);
+  const [contestInfo, setContestInfo] = useState<{
+    id: number;
+    title: string;
+    status?: string;
+    proctoring_config?: ProctoringConfig;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [language, setLanguage] = useState<LanguageId>('cpp17');
   const [code, setCode] = useState(DEFAULT_TEMPLATES.cpp17);
@@ -148,6 +159,23 @@ export const ProblemDetailPage: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const editorInstanceRef = useRef<any>(null);
+  const internalPasteAllowedRef = useRef(false);
+
+  const proctoring = useContestProctoring({
+    contestId: contestInfo?.id ?? contestId,
+    contestStatus: contestInfo?.status,
+    config: contestInfo?.proctoring_config,
+    userId: user?.id,
+    isStaff,
+    onWarn: (msg) => toast(msg, 'warning'),
+  });
+  const disableCopyActive = proctoring.active && proctoring.config.disable_copy;
+  const internalPasteOnlyActive = proctoring.active && proctoring.config.internal_paste_only;
+  const internalPasteOnlyRef = useRef(internalPasteOnlyActive);
+  internalPasteOnlyRef.current = internalPasteOnlyActive;
+  const recordExternalPasteRef = useRef(proctoring.recordExternalPasteBlocked);
+  recordExternalPasteRef.current = proctoring.recordExternalPasteBlocked;
 
   const handleSampleSurfaceChange = (next: SurfaceMode) => {
     setSampleSurfaceMode(next);
@@ -195,7 +223,14 @@ export const ProblemDetailPage: React.FC = () => {
     }
     api
       .getContest(contestId)
-      .then((c) => setContestInfo({ id: c.id, title: c.title }))
+      .then((c) =>
+        setContestInfo({
+          id: c.id,
+          title: c.title,
+          status: c.status,
+          proctoring_config: c.proctoring_config,
+        })
+      )
       .catch(() => setContestInfo(null));
   }, [contestId]);
 
@@ -248,6 +283,9 @@ export const ProblemDetailPage: React.FC = () => {
       toast('Vui lòng đăng nhập để nộp bài.', 'warning');
       return;
     }
+    if (proctoring.active) {
+      void proctoring.flushNow();
+    }
     setSubmitting(true);
     try {
       const sub = await api.submitCode({
@@ -291,11 +329,76 @@ export const ProblemDetailPage: React.FC = () => {
   const handleCopyText = async (key: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      setInternalClipboard(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1500);
     } catch {
       toast('Không thể sao chép vào clipboard.', 'error');
     }
+  };
+
+  const handleStatementCopyBlock = (e: React.SyntheticEvent) => {
+    if (!disableCopyActive) return;
+    e.preventDefault();
+    toast('Kỳ thi đang bật chế độ chống sao chép nội dung đề bài.', 'warning');
+  };
+
+  const handleEditorCopyCapture = () => {
+    const ed = editorInstanceRef.current;
+    if (ed) {
+      const sel = ed.getSelection();
+      const model = ed.getModel();
+      if (sel && model) {
+        let selected = model.getValueInRange(sel);
+        if (!selected && sel.isEmpty()) {
+          // VS Code / Monaco copies the entire current line when selection is empty
+          selected = `${model.getLineContent(sel.startLineNumber)}\n`;
+        }
+        if (selected) {
+          setInternalClipboard(selected);
+          return;
+        }
+      }
+    }
+    const domSel = window.getSelection()?.toString();
+    if (domSel) {
+      setInternalClipboard(domSel);
+    }
+  };
+
+  const handleEditorPasteCapture = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    if (!internalPasteOnlyActive) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (!text) return;
+    if (matchesInternalClipboard(text)) {
+      internalPasteAllowedRef.current = true;
+      window.setTimeout(() => {
+        internalPasteAllowedRef.current = false;
+      }, 250);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    proctoring.recordExternalPasteBlocked(text.length);
+  };
+
+  const handleEditorMount: OnMount = (editor) => {
+    editorInstanceRef.current = editor;
+    editor.onDidPaste((ev) => {
+      if (!internalPasteOnlyRef.current) return;
+      if (internalPasteAllowedRef.current) {
+        internalPasteAllowedRef.current = false;
+        return;
+      }
+      const model = editor.getModel();
+      const pastedText = model ? model.getValueInRange(ev.range) : '';
+      if (!pastedText || matchesInternalClipboard(pastedText)) {
+        return;
+      }
+      // Block context-menu / async clipboard external paste by reverting immediately
+      editor.trigger('proctoring', 'undo', null);
+      recordExternalPasteRef.current(pastedText.length);
+    });
   };
 
   const handleDeleteProblem = async () => {
@@ -396,6 +499,8 @@ export const ProblemDetailPage: React.FC = () => {
         </div>
       )}
 
+      {contestId && <ContestProctoringBanner proctoring={proctoring} />}
+
       {!contestId && problem.block_old_code && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -441,7 +546,12 @@ export const ProblemDetailPage: React.FC = () => {
             codeCollapsed ? 'lg:flex-1' : 'lg:w-1/2'
           } min-w-0 space-y-5 transition-all duration-300 ease-swiss`}
         >
-          <article className="noka-section p-5 sm:p-7 space-y-6">
+          <article
+            className={`noka-section p-5 sm:p-7 space-y-6 ${disableCopyActive ? 'select-none' : ''}`}
+            onCopy={handleStatementCopyBlock}
+            onCut={handleStatementCopyBlock}
+            onContextMenu={disableCopyActive ? (e) => e.preventDefault() : undefined}
+          >
             <header
               className="pb-5"
               style={{
@@ -882,23 +992,30 @@ export const ProblemDetailPage: React.FC = () => {
               </div>
             )}
 
-            <Editor
-              height="470px"
-              language={language === 'python3' ? 'python' : 'cpp'}
-              theme={editorIsDark ? 'vs-dark' : 'light'}
-              value={code}
-              onChange={handleCodeChange}
-              options={{
-                fontFamily: 'JetBrains Mono, monospace',
-                fontSize: 13,
-                lineHeight: 21,
-                minimap: { enabled: false },
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                tabSize: 4,
-                padding: { top: 14 },
-              }}
-            />
+            <div
+              onCopyCapture={handleEditorCopyCapture}
+              onCutCapture={handleEditorCopyCapture}
+              onPasteCapture={handleEditorPasteCapture}
+            >
+              <Editor
+                height="470px"
+                language={language === 'python3' ? 'python' : 'cpp'}
+                theme={editorIsDark ? 'vs-dark' : 'light'}
+                value={code}
+                onChange={handleCodeChange}
+                onMount={handleEditorMount}
+                options={{
+                  fontFamily: 'JetBrains Mono, monospace',
+                  fontSize: 13,
+                  lineHeight: 21,
+                  minimap: { enabled: false },
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 4,
+                  padding: { top: 14 },
+                }}
+              />
+            </div>
           </div>
 
           {/* Sample Run Feedback Panel */}

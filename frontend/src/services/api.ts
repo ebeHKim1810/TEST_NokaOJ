@@ -373,6 +373,34 @@ export const api = {
     }),
   removeContestClassroom: (id: number | string, classroomId: number) =>
     request<any>(`/contests/${id}/access/classrooms/${classroomId}`, { method: 'DELETE' }),
+  sendProctoringEvents: async (
+    contestId: number | string,
+    payload: {
+      session_id: string;
+      device_fingerprint?: string;
+      events: Array<{
+        event_type: string;
+        duration_seconds?: number;
+        details?: string;
+        created_at?: string;
+      }>;
+    },
+    options?: { keepalive?: boolean }
+  ): Promise<{ accepted: number; multi_device_detected: boolean }> => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${BRAND_CONFIG.apiBaseUrl}/contests/${contestId}/proctoring/events`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      keepalive: Boolean(options?.keepalive),
+    });
+    if (!res.ok) {
+      throw new Error(`Proctoring flush failed (${res.status})`);
+    }
+    return res.json();
+  },
 
   // Classrooms & Assignments
   listClassrooms: () => request<any>('/classrooms', { cacheTtlMs: 20_000 }),
@@ -428,5 +456,15 @@ export const api = {
   getAdminSettings: () => request<any>('/admin/settings'),
   updateAdminSettings: (settings: Record<string, string>) =>
     request<any>('/admin/settings', { method: 'PUT', body: JSON.stringify({ settings }) }),
-  listAuditLogs: () => request<any>('/admin/audit-logs'),
+  listAuditLogs: () => request<{ items: any[]; total?: number }>('/admin/audit-logs'),
+  deleteAuditLogs: (payload: {
+    confirm_text: string;
+    delete_all?: boolean;
+    older_than_days?: number;
+    ids?: number[];
+  }) =>
+    request<{ deleted: boolean; deleted_count: number; remaining_count: number }>('/admin/audit-logs', {
+      method: 'DELETE',
+      body: JSON.stringify(payload),
+    }),
 };

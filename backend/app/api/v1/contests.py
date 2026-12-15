@@ -19,6 +19,15 @@ from backend.app.core.contest_access import (
 )
 from backend.app.core.contest_events import contest_event_hub
 from backend.app.core.database import Database, get_db
+from backend.app.core.proctoring import (
+    EVENT_TO_CONFIG_KEY,
+    build_device_info,
+    has_any_proctoring_enabled,
+    normalize_proctoring_config,
+    proctoring_session_tracker,
+    serialize_proctoring_config,
+    shorten_user_agent,
+)
 from backend.app.core.security import (
     decode_access_token,
     get_client_ip,
@@ -34,6 +43,7 @@ from backend.app.schemas.schemas import (
     ContestCreateRequest,
     ContestJoinRequest,
     ContestUpdateRequest,
+    ProctoringEventBatchRequest,
 )
 
 router = APIRouter(prefix="/contests", tags=["Contests"])
@@ -76,6 +86,7 @@ def _attach_password_fields(c: dict, staff: bool, verified: bool) -> dict:
         c["password"] = raw_pw
     else:
         c.pop("password", None)
+    c["proctoring_config"] = normalize_proctoring_config(c.get("proctoring_config"))
     return c
 
 
@@ -218,13 +229,14 @@ def create_contest(
             raise HTTPException(status_code=400, detail=f"Classroom ID {cl_id} not found.")
 
     normalized_pw = _normalize_password(payload.password)
+    proctoring_json = serialize_proctoring_config(payload.proctoring_config)
     cid = db.insert_returning_id(
         """
         INSERT INTO contests (
             title, description, start_time, end_time, visibility, classroom_id,
             penalty_minutes, freeze_before_end_minutes, is_scoreboard_enabled,
-            block_old_code, password, created_by
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            block_old_code, password, proctoring_config, created_by
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             payload.title,
@@ -238,6 +250,7 @@ def create_contest(
             payload.is_scoreboard_enabled,
             bool(payload.block_old_code),
             normalized_pw,
+            proctoring_json,
             current_user["id"],
         ),
     )
@@ -449,6 +462,10 @@ def update_contest(
         params.append(new_pw)
         if new_pw != old_pw:
             password_changed = True
+
+    if "proctoring_config" in payload.model_fields_set and payload.proctoring_config is not None:
+        sets.append("proctoring_config = %s")
+        params.append(serialize_proctoring_config(payload.proctoring_config))
 
     if sets:
         sets.append("updated_at = CURRENT_TIMESTAMP")
@@ -935,3 +952,115 @@ def get_scoreboard(
     }
     app_cache.set(sb_cache_key, sb_res, ttl_seconds=10.0)
     return sb_res
+
+
+def _parse_event_timestamp(raw: Optional[str], start_dt: datetime, now: datetime) -> datetime:
+    """Parse client event timestamp safely, clamping it into a sane exam window."""
+    if not raw:
+        return now
+    try:
+        dt = _parse_dt(raw)
+    except Exception:
+        return now
+    lower = start_dt - timedelta(minutes=10)
+    upper = now + timedelta(minutes=2)
+    if dt < lower or dt > upper:
+        return now
+    return dt
+
+
+@router.post("/{contest_id}/proctoring/events")
+def ingest_proctoring_events(
+    contest_id: int,
+    payload: ProctoringEventBatchRequest,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db: Database = Depends(get_db),
+):
+    """
+    Batched contest proctoring event & multi-device heartbeat ingestion endpoint.
+    Optimized for Railway Free + Neon DB:
+    - Accepts batched events (flushed every 10-15s or >= 5 events) in ONE DB transaction.
+    - Tracks active sessions in RAM (zero DB polling) to detect multi-device/multi-tab logins.
+    """
+    c = _get_contest_or_404(db, contest_id)
+    ensure_contest_access(db, c, current_user)
+    ensure_contest_password_verified(db, c, current_user)
+
+    if is_staff(current_user):
+        return {"accepted": 0, "multi_device_detected": False}
+
+    cfg = normalize_proctoring_config(c.get("proctoring_config"))
+    if not has_any_proctoring_enabled(cfg):
+        return {"accepted": 0, "multi_device_detected": False}
+
+    now = datetime.now(timezone.utc)
+    start_dt = _parse_dt(c["start_time"])
+    end_dt = _parse_dt(c["end_time"])
+    # Ignore before contest starts; allow 2-minute grace after end_time for final queued flushes
+    if now < start_dt or now > (end_dt + timedelta(minutes=2)):
+        return {"accepted": 0, "multi_device_detected": False}
+
+    uid = int(current_user["id"])
+    client_ip = get_client_ip(request)
+    raw_ua = request.headers.get("user-agent", "")
+    ua_short = shorten_user_agent(raw_ua)
+    device_info = build_device_info(client_ip, raw_ua, payload.session_id, payload.device_fingerprint)
+
+    rows_to_insert: List[tuple] = []
+    for ev in payload.events:
+        cfg_key = EVENT_TO_CONFIG_KEY.get(ev.event_type)
+        if cfg_key and not cfg.get(cfg_key, False):
+            continue
+        ev_dt = _parse_event_timestamp(ev.created_at, start_dt, now)
+        ts_val: Any = ev_dt if db.is_postgres else ev_dt.isoformat()
+        rows_to_insert.append(
+            (
+                contest_id,
+                uid,
+                ev.event_type,
+                int(ev.duration_seconds or 0),
+                device_info,
+                (ev.details or "").strip()[:500],
+                ts_val,
+            )
+        )
+
+    multi_device_detected = False
+    if cfg.get("detect_multi_device", False):
+        multi_device_detected, alert_details = proctoring_session_tracker.record_and_check(
+            contest_id=contest_id,
+            user_id=uid,
+            session_id=payload.session_id,
+            ip=client_ip,
+            ua_short=ua_short,
+            fingerprint=(payload.device_fingerprint or "").strip()[:128],
+        )
+        if alert_details:
+            ts_now: Any = now if db.is_postgres else now.isoformat()
+            rows_to_insert.append(
+                (
+                    contest_id,
+                    uid,
+                    "MULTI_DEVICE",
+                    0,
+                    device_info,
+                    alert_details,
+                    ts_now,
+                )
+            )
+
+    if rows_to_insert:
+        db.executemany(
+            """
+            INSERT INTO contest_proctoring_logs
+                (contest_id, user_id, event_type, duration_seconds, device_info, details, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            rows_to_insert,
+        )
+
+    return {
+        "accepted": len(rows_to_insert),
+        "multi_device_detected": multi_device_detected,
+    }

@@ -190,6 +190,38 @@ class ContestProblemInput(BaseModel):
     points: int = Field(100, ge=1)
 
 
+class ProctoringConfigInput(BaseModel):
+    disable_copy: bool = False
+    internal_paste_only: bool = False
+    detect_multi_device: bool = False
+    save_submission_history: bool = False
+    track_tab_focus: bool = False
+    track_network: bool = False
+
+
+class ProctoringEventItem(BaseModel):
+    event_type: Literal[
+        "TAB_SWITCH",
+        "WINDOW_BLUR",
+        "EXIT_FULLSCREEN",
+        "PAGE_LEAVE",
+        "PAGE_RETURN",
+        "NETWORK_OFFLINE",
+        "NETWORK_ONLINE",
+        "MULTI_DEVICE",
+        "EXTERNAL_PASTE_BLOCKED",
+    ]
+    duration_seconds: int = Field(0, ge=0, le=86400)
+    details: str = Field("", max_length=500)
+    created_at: Optional[str] = Field(None, max_length=64)
+
+
+class ProctoringEventBatchRequest(BaseModel):
+    session_id: str = Field(..., min_length=4, max_length=64)
+    device_fingerprint: str = Field("", max_length=128)
+    events: List[ProctoringEventItem] = Field(default_factory=list, max_length=50)
+
+
 class ContestCreateRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=200)
     description: str = ""
@@ -202,6 +234,7 @@ class ContestCreateRequest(BaseModel):
     is_scoreboard_enabled: bool = True
     block_old_code: bool = True
     password: Optional[str] = Field(None, max_length=100)
+    proctoring_config: Optional[ProctoringConfigInput] = None
     problems: List[ContestProblemInput] = Field(default_factory=list)
     allowed_user_ids: List[int] = Field(default_factory=list)
     allowed_classroom_ids: List[int] = Field(default_factory=list)
@@ -217,6 +250,7 @@ class ContestUpdateRequest(BaseModel):
     is_hidden: Optional[bool] = None
     block_old_code: Optional[bool] = None
     password: Optional[str] = Field(None, max_length=100)
+    proctoring_config: Optional[ProctoringConfigInput] = None
     problems: Optional[List[ContestProblemInput]] = None
 
 
@@ -263,3 +297,10 @@ class SystemSettingsUpdateRequest(BaseModel):
 class UIThemeUpdateRequest(BaseModel):
     ui_mode: Optional[Literal["vip", "classic"]] = None
     ambient_effect: Optional[Literal["none", "snow", "sakura", "apricot", "stardust"]] = None
+
+
+class AuditLogDeleteRequest(BaseModel):
+    confirm_text: str = Field(..., min_length=1, max_length=64)
+    delete_all: bool = False
+    older_than_days: Optional[int] = Field(None, ge=0, le=36500)
+    ids: Optional[List[int]] = None

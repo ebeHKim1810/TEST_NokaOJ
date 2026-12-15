@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { api, clearApiCache } from '../services/api';
 import { useApp } from '../stores/AppContext';
-import { ContestItem } from '../types';
+import { ContestItem, ProctoringConfig } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PasswordInput } from '../components/PasswordInput';
 import { ContestProblemPicker, PickedProblem } from '../components/ContestProblemPicker';
@@ -28,6 +28,14 @@ import {
   InitialContestAccess,
 } from '../components/ContestInitialAccessPicker';
 import { ContestCountdown } from '../components/ContestCountdown';
+import {
+  countEnabledProctoringRules,
+  DEFAULT_PROCTORING_CONFIG,
+  normalizeProctoringConfig,
+  ProctoringConfigEditor,
+} from '../components/ProctoringConfigEditor';
+import { useContestProctoring } from '../hooks/useContestProctoring';
+import { ContestProctoringBanner } from '../components/ContestProctoringBanner';
 
 /** Format a Date or ISO string to local `YYYY-MM-DDTHH:mm` for datetime-local inputs. */
 function toDateTimeLocal(input: Date | string): string {
@@ -109,6 +117,9 @@ export const ContestsPage: React.FC = () => {
     block_old_code: true,
     password: '',
   });
+  const [proctoringConfig, setProctoringConfig] = useState<ProctoringConfig>(
+    DEFAULT_PROCTORING_CONFIG
+  );
   const [pickedProblems, setPickedProblems] = useState<PickedProblem[]>([]);
   const [initialAccess, setInitialAccess] = useState<InitialContestAccess>({
     mode: 'public',
@@ -176,6 +187,7 @@ export const ContestsPage: React.FC = () => {
         freeze_before_end_minutes: toInt(form.freeze_before_end_minutes, 0, 300, 0),
         block_old_code: form.block_old_code,
         password: form.password.trim() || null,
+        proctoring_config: proctoringConfig,
         problems: probs,
         allowed_user_ids: initialAccess.mode === 'restricted' ? initialAccess.users.map((u) => u.id) : [],
         allowed_classroom_ids:
@@ -184,6 +196,7 @@ export const ContestsPage: React.FC = () => {
       toast('Đã tạo kỳ thi mới.', 'success');
       setShowCreate(false);
       setForm((prev) => ({ ...prev, title: '', description: '', password: '' }));
+      setProctoringConfig(DEFAULT_PROCTORING_CONFIG);
       setPickedProblems([]);
       setInitialAccess({ mode: 'public', classrooms: [], users: [] });
       load();
@@ -326,6 +339,9 @@ export const ContestsPage: React.FC = () => {
             </label>
           </div>
           <div className="md:col-span-2">
+            <ProctoringConfigEditor value={proctoringConfig} onChange={setProctoringConfig} />
+          </div>
+          <div className="md:col-span-2">
             <label className="noka-label">Bài tập (click để chọn, thứ tự A, B, C...)</label>
             <ContestProblemPicker value={pickedProblems} onChange={setPickedProblems} />
           </div>
@@ -393,6 +409,15 @@ export const ContestsPage: React.FC = () => {
                       {c.is_restricted && (
                         <span className="rounded-md border border-orange-500/30 bg-orange-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-orange-700 dark:text-orange-300">
                           GIỚI HẠN
+                        </span>
+                      )}
+                      {countEnabledProctoringRules(c.proctoring_config) > 0 && (
+                        <span
+                          title={`Đang bật ${countEnabledProctoringRules(c.proctoring_config)}/6 quy tắc giám sát thi`}
+                          className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-700 dark:text-sky-300"
+                        >
+                          <ShieldCheck className="h-2.5 w-2.5" />
+                          GIÁM SÁT ({countEnabledProctoringRules(c.proctoring_config)}/6)
                         </span>
                       )}
                     </div>
@@ -571,10 +596,22 @@ export const ContestDetailPage: React.FC = () => {
     block_old_code: true,
     password: '',
   });
+  const [editProctoringConfig, setEditProctoringConfig] = useState<ProctoringConfig>(
+    DEFAULT_PROCTORING_CONFIG
+  );
   const [editProblems, setEditProblems] = useState<PickedProblem[]>([]);
   const [joinPassword, setJoinPassword] = useState('');
   const [joinPasswordError, setJoinPasswordError] = useState('');
   const [joiningPassword, setJoiningPassword] = useState(false);
+
+  const proctoring = useContestProctoring({
+    contestId: contest?.id,
+    contestStatus: contest?.requires_password ? 'LOCKED' : contest?.status,
+    config: contest?.proctoring_config,
+    userId: user?.id,
+    isStaff,
+    onWarn: (msg) => toast(msg, 'warning'),
+  });
 
   const initialTab = searchParams.get('tab');
   const [tab, setTab] = useState<'problems' | 'scoreboard' | 'access'>(
@@ -766,6 +803,7 @@ export const ContestDetailPage: React.FC = () => {
       block_old_code: Boolean(contest.block_old_code),
       password: contest.password || '',
     });
+    setEditProctoringConfig(normalizeProctoringConfig(contest.proctoring_config));
     setEditProblems(
       (contest.problems || []).map((p: any) => ({
         id: p.id,
@@ -813,6 +851,7 @@ export const ContestDetailPage: React.FC = () => {
         freeze_before_end_minutes: toInt(editForm.freeze_before_end_minutes, 0, 300, 0),
         block_old_code: editForm.block_old_code,
         password: editForm.password.trim() || null,
+        proctoring_config: editProctoringConfig,
         problems: editProblems.map((p, idx) => ({
           problem_id: p.id,
           label: String.fromCharCode(65 + idx),
@@ -890,6 +929,11 @@ export const ContestDetailPage: React.FC = () => {
             {contest.has_password && (
               <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-800 dark:text-amber-300">
                 <Lock className="h-3 w-3" /> CÓ MẬT KHẨU
+              </span>
+            )}
+            {countEnabledProctoringRules(contest.proctoring_config) > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-700 dark:text-sky-300">
+                <ShieldCheck className="h-3 w-3" /> GIÁM SÁT ({countEnabledProctoringRules(contest.proctoring_config)}/6)
               </span>
             )}
           </div>
@@ -1034,6 +1078,12 @@ export const ContestDetailPage: React.FC = () => {
             </label>
           </div>
           <div className="md:col-span-2">
+            <ProctoringConfigEditor
+              value={editProctoringConfig}
+              onChange={setEditProctoringConfig}
+            />
+          </div>
+          <div className="md:col-span-2">
             <label className="noka-label">Danh sách bài tập (thêm, xóa hoặc đổi thứ tự A, B, C...)</label>
             <ContestProblemPicker value={editProblems} onChange={setEditProblems} />
           </div>
@@ -1047,6 +1097,8 @@ export const ContestDetailPage: React.FC = () => {
           </div>
         </form>
       )}
+
+      {!contest.requires_password && <ContestProctoringBanner proctoring={proctoring} />}
 
       {contest.requires_password ? (
         <div className="mx-auto max-w-md py-6">

@@ -168,6 +168,7 @@ ALTER TABLE problems ADD COLUMN IF NOT EXISTS submission_retention_mode VARCHAR(
 ALTER TABLE contests ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE contests ADD COLUMN IF NOT EXISTS block_old_code BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE contests ADD COLUMN IF NOT EXISTS password VARCHAR(100) NULL;
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS proctoring_config JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS contest_access (
     contest_id INTEGER NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
@@ -176,6 +177,19 @@ CREATE TABLE IF NOT EXISTS contest_access (
     PRIMARY KEY (contest_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_contest_access_user ON contest_access(user_id, contest_id);
+
+CREATE TABLE IF NOT EXISTS contest_proctoring_logs (
+    id SERIAL PRIMARY KEY,
+    contest_id INTEGER NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_type VARCHAR(48) NOT NULL,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    device_info TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_proctoring_logs_contest_user ON contest_proctoring_logs(contest_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_proctoring_logs_created_at ON contest_proctoring_logs(created_at);
 
 CREATE TABLE IF NOT EXISTS problem_allowed_users (
     problem_id INTEGER NOT NULL REFERENCES problems(id) ON DELETE CASCADE,

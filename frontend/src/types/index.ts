@@ -155,6 +155,33 @@ export interface SubmissionSummary {
   code_blocked?: boolean;
 }
 
+export interface ProctoringConfig {
+  disable_copy: boolean;
+  internal_paste_only: boolean;
+  detect_multi_device: boolean;
+  save_submission_history: boolean;
+  track_tab_focus: boolean;
+  track_network: boolean;
+}
+
+export type ProctoringEventType =
+  | 'TAB_SWITCH'
+  | 'WINDOW_BLUR'
+  | 'EXIT_FULLSCREEN'
+  | 'PAGE_LEAVE'
+  | 'PAGE_RETURN'
+  | 'NETWORK_OFFLINE'
+  | 'NETWORK_ONLINE'
+  | 'MULTI_DEVICE'
+  | 'EXTERNAL_PASTE_BLOCKED';
+
+export interface ProctoringEventInput {
+  event_type: ProctoringEventType;
+  duration_seconds?: number;
+  details?: string;
+  created_at: string;
+}
+
 export interface ContestItem {
   id: number;
   title: string;
@@ -172,6 +199,7 @@ export interface ContestItem {
   password_verified?: boolean;
   requires_password?: boolean;
   password?: string | null;
+  proctoring_config?: ProctoringConfig;
   penalty_minutes: number;
   freeze_before_end_minutes: number;
 }
