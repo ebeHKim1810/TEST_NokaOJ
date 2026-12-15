@@ -40,6 +40,7 @@ export interface ProblemSummary {
   points: number;
   visibility: Visibility;
   submission_retention_mode?: SubmissionRetentionMode;
+  enable_autocomplete?: boolean;
   allowed_user_count?: number;
   created_by?: number | null;
   time_limit_ms: number;
@@ -134,6 +135,21 @@ export interface GenerationBatchResponse {
   reference_compile_error: string;
   generator_compile_error: string;
   items: GeneratedTestItemPreview[];
+}
+
+export interface CustomRunResponse {
+  status: 'OK' | 'CE' | 'TLE' | 'RTE' | 'MLE' | 'OLE' | string;
+  verdict: string;
+  stdout: string;
+  stderr: string;
+  compile_output: string;
+  time_ms: number;
+  execution_time_ms: number;
+  memory_kb: number;
+  memory_used_mb: number;
+  is_matched: boolean | null;
+  truncated?: boolean;
+  message?: string;
 }
 
 export interface SubmissionSummary {

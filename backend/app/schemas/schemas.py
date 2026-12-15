@@ -59,6 +59,7 @@ class ProblemCreateRequest(BaseModel):
     difficulty: Literal["easy", "medium", "hard"] = "easy"
     visibility: Literal["public", "private", "hidden", "classroom"] = "public"
     submission_retention_mode: Literal["latest", "best"] = "latest"
+    enable_autocomplete: bool = True
     allowed_user_ids: List[int] = Field(default_factory=list)
     checker_type: Literal["standard", "strict", "float_tol", "custom"] = "standard"
     checker_language: Literal["python3", "cpp17", "cpp20"] = "python3"
@@ -82,6 +83,7 @@ class ProblemUpdateRequest(BaseModel):
     difficulty: Optional[Literal["easy", "medium", "hard"]] = None
     visibility: Optional[Literal["public", "private", "hidden", "classroom"]] = None
     submission_retention_mode: Optional[Literal["latest", "best"]] = None
+    enable_autocomplete: Optional[bool] = None
     allowed_user_ids: Optional[List[int]] = None
     checker_type: Optional[Literal["standard", "strict", "float_tol", "custom"]] = None
     checker_language: Optional[Literal["python3", "cpp17", "cpp20"]] = None
@@ -180,6 +182,15 @@ class RunSampleRequest(BaseModel):
     language: Literal["cpp17", "cpp20", "python3"]
     source_code: str = Field(..., min_length=1, max_length=200000)
     custom_input: Optional[str] = None
+    contest_id: Optional[int] = None
+
+
+class CustomRunRequest(BaseModel):
+    source_code: str = Field(..., min_length=1, max_length=200000)
+    language: Literal["cpp17", "cpp20", "python3"] = "cpp17"
+    custom_input: str = Field("", max_length=100000)
+    expected_output: Optional[str] = Field(None, max_length=100000)
+    problem_id: Optional[int] = None
     contest_id: Optional[int] = None
 
 

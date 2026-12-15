@@ -135,6 +135,114 @@ class JudgeEngine:
                 "checker_message": chk_msg,
             }
 
+    @staticmethod
+    def _truncate_text(text: str, max_bytes: int = 16384) -> tuple[str, bool]:
+        raw = (text or "").encode("utf-8", errors="replace")
+        if len(raw) <= max_bytes:
+            return text or "", False
+        clipped = raw[:max_bytes].decode("utf-8", errors="ignore")
+        return clipped + "\n... [Output đã bị cắt do vượt quá giới hạn 16 KB]", True
+
+    @staticmethod
+    def _normalize_output_for_match(text: str) -> str:
+        lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        trimmed = [ln.rstrip() for ln in lines]
+        while trimmed and trimmed[-1] == "":
+            trimmed.pop()
+        return "\n".join(trimmed)
+
+    def run_custom(
+        self,
+        source_code: str,
+        language_id: str,
+        custom_input: str = "",
+        expected_output: Optional[str] = None,
+        time_limit_ms: int = 2500,
+        memory_limit_mb: int = 256,
+        max_output_bytes: int = 16384,
+    ) -> Dict[str, Any]:
+        """
+        Ephemeral IDE Run execution (ZERO DB rows, ZERO R2 objects).
+        Compiles and executes inside a temporary /tmp directory cleaned up immediately in `finally`,
+        enforcing strict time (<= 3000ms), memory (<= 256MB), and output (<= 16KB) caps.
+        """
+        safe_tl = min(3000, max(500, int(time_limit_ms or 2500)))
+        safe_ml = min(256, max(64, int(memory_limit_mb or 256)))
+
+        with create_exec_temp_dir(prefix="noka_run_") as work_dir:
+            comp = self.compiler.compile_source(source_code, language_id, work_dir)
+            if not comp.success:
+                comp_out, trunc = self._truncate_text(comp.output, max_output_bytes)
+                return {
+                    "status": "CE",
+                    "verdict": "CE",
+                    "stdout": "",
+                    "stderr": "",
+                    "compile_output": comp_out,
+                    "time_ms": 0,
+                    "execution_time_ms": 0,
+                    "memory_kb": 0,
+                    "memory_used_mb": 0.0,
+                    "is_matched": None,
+                    "truncated": trunc,
+                    "message": "Lỗi biên dịch (Compilation Error)",
+                }
+
+            eff_tl = min(3000, int(safe_tl * comp.language.time_multiplier))
+            eff_ml = min(320, safe_ml + comp.language.memory_bonus_mb)
+            res = self.sandbox.run(
+                comp.run_cmd,
+                work_dir=work_dir,
+                stdin_data=custom_input or "",
+                time_limit_ms=eff_tl,
+                memory_limit_mb=eff_ml,
+            )
+
+            stdout_clean, out_trunc = self._truncate_text(res.stdout, max_output_bytes)
+            stderr_clean, err_trunc = self._truncate_text(res.stderr, max_output_bytes)
+            truncated = out_trunc or err_trunc
+            mem_mb = round(res.memory_kb / 1024.0, 2)
+
+            if res.status != "OK":
+                mapped_status = "RTE" if res.status == "RE" else res.status
+                return {
+                    "status": mapped_status,
+                    "verdict": mapped_status,
+                    "stdout": stdout_clean,
+                    "stderr": stderr_clean,
+                    "compile_output": "",
+                    "time_ms": int(res.time_ms),
+                    "execution_time_ms": int(res.time_ms),
+                    "memory_kb": int(res.memory_kb),
+                    "memory_used_mb": mem_mb,
+                    "is_matched": False if (expected_output is not None and expected_output != "") else None,
+                    "truncated": truncated,
+                    "message": res.error_message or f"Kết thúc với trạng thái {mapped_status}",
+                }
+
+            is_matched: Optional[bool] = None
+            msg = "Chạy thành công."
+            if expected_output is not None and expected_output != "":
+                actual_norm = self._normalize_output_for_match(res.stdout)
+                expected_norm = self._normalize_output_for_match(expected_output)
+                is_matched = actual_norm == expected_norm
+                msg = "Khớp kết quả kỳ vọng." if is_matched else "Kết quả khác với đầu ra kỳ vọng."
+
+            return {
+                "status": "OK",
+                "verdict": "AC" if is_matched is True else ("WA" if is_matched is False else "OK"),
+                "stdout": stdout_clean,
+                "stderr": stderr_clean,
+                "compile_output": "",
+                "time_ms": int(res.time_ms),
+                "execution_time_ms": int(res.time_ms),
+                "memory_kb": int(res.memory_kb),
+                "memory_used_mb": mem_mb,
+                "is_matched": is_matched,
+                "truncated": truncated,
+                "message": msg,
+            }
+
     def judge_submission(
         self,
         source_code: str,

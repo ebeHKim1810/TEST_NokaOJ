@@ -96,6 +96,7 @@ export const AdminProblemManagerPage: React.FC = () => {
     difficulty: 'easy',
     visibility: 'public' as Visibility,
     submission_retention_mode: 'latest' as SubmissionRetentionMode,
+    enable_autocomplete: true,
     checker_type: 'standard',
     checker_language: 'python3' as 'python3' | 'cpp17' | 'cpp20',
     checker_source: '',
@@ -155,6 +156,7 @@ export const AdminProblemManagerPage: React.FC = () => {
           difficulty: p.difficulty || 'easy',
           visibility: (p.visibility || 'public') as Visibility,
           submission_retention_mode: (p.submission_retention_mode || 'latest') as SubmissionRetentionMode,
+          enable_autocomplete: p.enable_autocomplete !== false,
           checker_type: p.checker_type || 'standard',
           checker_language: (p.checker_language || 'python3') as 'python3' | 'cpp17' | 'cpp20',
           checker_source: p.checker_source || '',
@@ -511,6 +513,60 @@ export const AdminProblemManagerPage: React.FC = () => {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Toggleable Autocomplete / IntelliSense */}
+          <div className="noka-section p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg bg-[#2A5C99]/10 dark:bg-[#89B4E8]/15 text-[#2A5C99] dark:text-[#89B4E8] shrink-0">
+                  <Code2 className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      Cho phép gợi ý cú pháp (Autocomplete / IntelliSense)
+                    </span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                        form.enable_autocomplete
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30'
+                      }`}
+                    >
+                      {form.enable_autocomplete ? 'ĐANG BẬT' : 'ĐANG TẮT'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-zinc-500 leading-relaxed">
+                    Tắt nếu muốn học sinh tự nhớ tên hàm, thư viện chuẩn C++ khi luyện tập hoặc thi.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.enable_autocomplete}
+                aria-label="Cho phép gợi ý cú pháp (Autocomplete / IntelliSense)"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    enable_autocomplete: !prev.enable_autocomplete,
+                  }))
+                }
+                className={`relative mt-1 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 focus:outline-none ${
+                  form.enable_autocomplete
+                    ? 'border-emerald-600 bg-emerald-600'
+                    : 'border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                    form.enable_autocomplete ? 'translate-x-5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
             </div>
           </div>
 

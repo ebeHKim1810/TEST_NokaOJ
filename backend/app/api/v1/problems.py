@@ -444,7 +444,7 @@ def list_problems(
     rows = db.fetchall(
         f"""
         SELECT p.id, p.code, p.title, p.difficulty, p.points, p.visibility,
-               p.submission_retention_mode,
+               p.submission_retention_mode, p.enable_autocomplete,
                p.time_limit_ms, p.memory_limit_mb, p.created_by, p.created_at
         FROM problems p
         WHERE {' AND '.join(where)}
@@ -533,6 +533,9 @@ def list_problems(
         row["ac_rate"] = ac_rate
         row["user_status"] = user_status
         row["submission_retention_mode"] = row.get("submission_retention_mode") or "latest"
+        row["enable_autocomplete"] = (
+            True if row.get("enable_autocomplete") is None else bool(row.get("enable_autocomplete"))
+        )
         if is_staff(current_user):
             row["allowed_user_count"] = allowed_cnt_map.get(pid, 0)
         enriched.append(row)
@@ -692,6 +695,9 @@ def get_problem(
     prob["block_old_code"] = bool(blocking)
     prob["checker_language"] = prob.get("checker_language") or "python3"
     prob["submission_retention_mode"] = prob.get("submission_retention_mode") or "latest"
+    prob["enable_autocomplete"] = (
+        True if prob.get("enable_autocomplete") is None else bool(prob.get("enable_autocomplete"))
+    )
     if is_staff(current_user):
         prob["checker_source"] = static_bundle.get("checker_source", "")
         allowed_users = get_problem_allowed_users(db, pid)
@@ -752,8 +758,8 @@ def create_problem(
             code, title, statement_md, input_description, output_description,
             constraints_md, sample_input, sample_output, explanation, samples, time_limit_ms,
             memory_limit_mb, points, difficulty, visibility, submission_retention_mode,
-            checker_type, checker_language, checker_storage_key, created_by
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            enable_autocomplete, checker_type, checker_language, checker_storage_key, created_by
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             code,
@@ -772,6 +778,7 @@ def create_problem(
             payload.difficulty,
             payload.visibility,
             payload.submission_retention_mode,
+            bool(payload.enable_autocomplete),
             payload.checker_type,
             checker_lang,
             checker_key,
@@ -786,6 +793,9 @@ def create_problem(
     )
     invalidate_problem_caches()
     prob = db.fetchone("SELECT * FROM problems WHERE id = %s", (pid,))
+    prob["enable_autocomplete"] = (
+        True if prob.get("enable_autocomplete") is None else bool(prob.get("enable_autocomplete"))
+    )
     prob["samples"] = _resolve_problem_samples(prob)
     prob["tags"] = _get_problem_tags(db, pid)
     allowed_users = get_problem_allowed_users(db, pid)
@@ -867,6 +877,8 @@ def update_problem(
         storage.put_text(key, checker_src)
         data["checker_storage_key"] = key
 
+    if "enable_autocomplete" in data:
+        data["enable_autocomplete"] = bool(data["enable_autocomplete"])
     if data:
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
         sets = ", ".join(f"{k} = %s" for k in data.keys())
@@ -882,6 +894,9 @@ def update_problem(
     )
     invalidate_problem_caches()
     updated = db.fetchone("SELECT * FROM problems WHERE id = %s", (problem_id,))
+    updated["enable_autocomplete"] = (
+        True if updated.get("enable_autocomplete") is None else bool(updated.get("enable_autocomplete"))
+    )
     updated["samples"] = _resolve_problem_samples(updated)
     updated["tags"] = _get_problem_tags(db, problem_id)
     allowed_users = get_problem_allowed_users(db, problem_id)

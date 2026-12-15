@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Editor, { OnMount } from '@monaco-editor/react';
 import {
@@ -11,8 +11,12 @@ import {
   Code2,
   ChevronsLeft,
   ChevronsRight,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Check,
+  CheckCircle2,
+  XCircle,
   Trash2,
   ExternalLink,
   AlertCircle,
@@ -20,6 +24,10 @@ import {
   Sun,
   Moon,
   Monitor,
+  GripVertical,
+  Columns2,
+  Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../stores/AppContext';
@@ -32,17 +40,34 @@ import {
   setInternalClipboard,
   useContestProctoring,
 } from '../hooks/useContestProctoring';
-import { LanguageId, ProblemDetail, ProblemSample, ProctoringConfig } from '../types';
+import {
+  registerCppCompletionProvider,
+  setCppAutocompleteEnabled,
+} from '../utils/monacoCppCompletion';
+import {
+  CustomRunResponse,
+  LanguageId,
+  ProblemDetail,
+  ProblemSample,
+  ProctoringConfig,
+} from '../types';
 
 type SurfaceMode = 'light' | 'dark' | 'auto';
 
 const SAMPLE_SURFACE_KEY = 'hkkd_sample_surface_mode';
 const EDITOR_SURFACE_KEY = 'hkkd_editor_surface_mode';
+const SPLIT_PANE_PCT_KEY = 'hkkd_split_pane_pct';
 
 function readStoredSurfaceMode(key: string): SurfaceMode {
   const raw = localStorage.getItem(key);
   if (raw === 'light' || raw === 'dark' || raw === 'auto') return raw;
   return 'auto';
+}
+
+function readStoredSplitPct(): number {
+  const raw = Number(localStorage.getItem(SPLIT_PANE_PCT_KEY));
+  if (Number.isFinite(raw) && raw >= 15 && raw <= 80) return raw;
+  return 50;
 }
 
 const DEFAULT_TEMPLATES: Record<LanguageId, string> = {
@@ -152,15 +177,30 @@ export const ProblemDetailPage: React.FC = () => {
 
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [sampleResult, setSampleResult] = useState<any>(null);
+  const [customInput, setCustomInput] = useState('');
+  const [expectedOutput, setExpectedOutput] = useState('');
+  const [consoleOpen, setConsoleOpen] = useState(true);
+  const [runResult, setRunResult] = useState<CustomRunResponse | null>(null);
   const [latestSub, setLatestSub] = useState<any>(null);
   const [codeCollapsed, setCodeCollapsed] = useState(false);
   const [mobileTab, setMobileTab] = useState<'statement' | 'code'>('statement');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Resizable Split Pane state (Desktop lg+) with strict safety bounds
+  const [leftPanePct, setLeftPanePct] = useState<number>(() => readStoredSplitPct());
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const latestSplitPctRef = useRef<number>(leftPanePct);
+  latestSplitPctRef.current = leftPanePct;
+
   const editorInstanceRef = useRef<any>(null);
   const internalPasteAllowedRef = useRef(false);
+  const runCustomRef = useRef<() => void>(() => {});
 
   const proctoring = useContestProctoring({
     contestId: contestInfo?.id ?? contestId,
@@ -192,6 +232,88 @@ export const ProblemDetailPage: React.FC = () => {
   const editorIsDark =
     editorSurfaceMode === 'dark' || (editorSurfaceMode === 'auto' && isDarkTheme);
 
+  const autocompleteEnabled = problem ? problem.enable_autocomplete !== false : true;
+
+  useEffect(() => {
+    setCppAutocompleteEnabled(autocompleteEnabled);
+    const ed = editorInstanceRef.current;
+    if (ed) {
+      ed.updateOptions({
+        quickSuggestions: autocompleteEnabled,
+        suggestOnTriggerCharacters: autocompleteEnabled,
+        wordBasedSuggestions: autocompleteEnabled ? 'currentDocument' : 'off',
+        snippetSuggestions: autocompleteEnabled ? 'inline' : 'none',
+        parameterHints: { enabled: autocompleteEnabled },
+        acceptSuggestionOnEnter: autocompleteEnabled ? 'on' : 'off',
+        tabCompletion: autocompleteEnabled ? 'on' : 'off',
+        inlineSuggest: { enabled: autocompleteEnabled },
+        autoClosingBrackets: autocompleteEnabled ? 'always' : 'languageDefined',
+        autoClosingQuotes: autocompleteEnabled ? 'always' : 'languageDefined',
+        suggest: {
+          showWords: autocompleteEnabled,
+          showSnippets: autocompleteEnabled,
+          showKeywords: autocompleteEnabled,
+        },
+      });
+    }
+  }, [autocompleteEnabled]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktopLg(e.matches);
+    setIsDesktopLg(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const resetSplitPane = useCallback(() => {
+    setLeftPanePct(50);
+    localStorage.setItem(SPLIT_PANE_PCT_KEY, '50');
+  }, []);
+
+  const handleSplitMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isDesktopLg || codeCollapsed) return;
+    e.preventDefault();
+    setIsDraggingSplit(true);
+  };
+
+  useEffect(() => {
+    if (!isDraggingSplit) return;
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const el = splitContainerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rawPct = ((ev.clientX - rect.left) / rect.width) * 100;
+      // Strict safety bounds: Left >= max(15%, 160px), Right IDE >= max(20%, 220px)
+      const minLeftPct = Math.max(15, (160 / rect.width) * 100);
+      const minRightPct = Math.max(20, (220 / rect.width) * 100);
+      const maxLeftPct = Math.max(minLeftPct, 100 - minRightPct);
+      const clamped = Math.min(maxLeftPct, Math.max(minLeftPct, rawPct));
+      setLeftPanePct(Math.round(clamped * 10) / 10);
+    };
+
+    const onMouseUp = () => {
+      setIsDraggingSplit(false);
+      localStorage.setItem(SPLIT_PANE_PCT_KEY, String(latestSplitPctRef.current));
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [isDraggingSplit]);
+
   const getDraftKey = (probCode: string, lang: LanguageId) =>
     contestId ? `noka_draft_c${contestId}_${probCode}_${lang}` : `noka_draft_${probCode}_${lang}`;
 
@@ -199,11 +321,21 @@ export const ProblemDetailPage: React.FC = () => {
     if (!codeOrId) return;
     setLoading(true);
     setLatestSub(null);
-    setSampleResult(null);
+    setRunResult(null);
     api
       .getProblem(codeOrId, contestId)
       .then((p: ProblemDetail) => {
         setProblem(p);
+        // Pre-populate Custom Run Console with Example 1 for 1-click immediate testing
+        const firstSample =
+          Array.isArray(p.samples) && p.samples.length > 0
+            ? p.samples[0]
+            : p.sample_input || p.sample_output
+            ? { input: p.sample_input || '', output: p.sample_output || '' }
+            : null;
+        setCustomInput(firstSample?.input || '');
+        setExpectedOutput(firstSample?.output || '');
+
         // Never load old practice drafts when participating in a contest that blocks old code
         if (!contestId && p.block_old_code) {
           setCode(DEFAULT_TEMPLATES[language]);
@@ -256,27 +388,45 @@ export const ProblemDetailPage: React.FC = () => {
     }
   };
 
-  const handleRunSample = async () => {
+  const handleRunCustom = async () => {
     if (!problem || !user) {
       toast('Vui lòng đăng nhập để chạy thử code.', 'warning');
       return;
     }
+    if (running || submitting) return;
+    setConsoleOpen(true);
     setRunning(true);
-    setSampleResult(null);
+    setRunResult(null);
     try {
-      const res = await api.runSample({
-        problem_id: problem.id,
-        language,
+      const res: CustomRunResponse = await api.runCustomCode({
         source_code: code,
+        language,
+        custom_input: customInput,
+        expected_output: expectedOutput,
+        problem_id: problem.id,
         ...(contestId ? { contest_id: contestId } : {}),
       });
-      setSampleResult(res);
+      setRunResult(res);
     } catch (err: any) {
-      toast(err.message, 'error');
+      toast(err?.message || 'Chạy thử thất bại.', 'error');
     } finally {
       setRunning(false);
     }
   };
+  runCustomRef.current = () => {
+    void handleRunCustom();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (((e.ctrlKey || e.metaKey) && e.key === 'Enter') || e.key === 'F9') {
+        e.preventDefault();
+        runCustomRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleSubmit = async () => {
     if (!problem || !user) {
@@ -382,8 +532,19 @@ export const ProblemDetailPage: React.FC = () => {
     proctoring.recordExternalPasteBlocked(text.length);
   };
 
-  const handleEditorMount: OnMount = (editor) => {
+  const handleEditorMount: OnMount = (editor, monaco) => {
     editorInstanceRef.current = editor;
+    setCppAutocompleteEnabled(autocompleteEnabled);
+    registerCppCompletionProvider(monaco);
+
+    // Bind Ctrl+Enter & F9 directly inside Monaco Editor to run Custom Test
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+      runCustomRef.current();
+    });
+    editor.addCommand(monaco.KeyCode.F9, () => {
+      runCustomRef.current();
+    });
+
     editor.onDidPaste((ev) => {
       if (!internalPasteOnlyRef.current) return;
       if (internalPasteAllowedRef.current) {
@@ -538,14 +699,34 @@ export const ProblemDetailPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Split Workspace */}
-      <div className="flex flex-col lg:flex-row gap-5 items-start">
+      {/* Split Workspace with Safe Resizable Divider on Desktop (lg+) */}
+      {isDraggingSplit && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+
+      <div
+        ref={splitContainerRef}
+        className="flex flex-col lg:flex-row gap-5 lg:gap-0 items-start"
+      >
         {/* Left: Technical Editorial Spec Sheet */}
         <div
-          className={`${mobileTab === 'code' ? 'hidden lg:block' : 'block'} w-full ${
-            codeCollapsed ? 'lg:flex-1' : 'lg:w-1/2'
-          } min-w-0 space-y-5 transition-all duration-300 ease-swiss`}
+          className={`${mobileTab === 'code' ? 'hidden lg:block' : 'block'} w-full min-w-0 space-y-5 ${
+            codeCollapsed ? 'lg:flex-1 lg:pr-5' : ''
+          }`}
+          style={
+            isDesktopLg && !codeCollapsed
+              ? { width: `calc(${leftPanePct}% - 8px)`, flexShrink: 0 }
+              : undefined
+          }
         >
+          {isDesktopLg && !codeCollapsed && Math.abs(leftPanePct - 50) >= 2 && leftPanePct < 28 && (
+            <button
+              type="button"
+              onClick={resetSplitPane}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors"
+            >
+              <Columns2 className="h-3.5 w-3.5 shrink-0" />
+              Khôi phục 50/50
+            </button>
+          )}
           <article
             className={`noka-section p-5 sm:p-7 space-y-6 ${disableCopyActive ? 'select-none' : ''}`}
             onCopy={handleStatementCopyBlock}
@@ -887,11 +1068,48 @@ export const ProblemDetailPage: React.FC = () => {
           )}
         </div>
 
-        {/* Right: Code Editor Studio with Local Color Switcher (Trắng | Đen | Theo giao diện) */}
+        {/* Desktop Resizable Split Divider (cursor-col-resize) */}
+        {!codeCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Kéo để thay đổi tỉ lệ Đề bài và Khung Code (nhấp đúp để khôi phục 50/50)"
+            title="Kéo sang trái/phải để đổi tỉ lệ chia cột · Nhấp đúp để khôi phục 50/50"
+            onMouseDown={handleSplitMouseDown}
+            onDoubleClick={resetSplitPane}
+            className="hidden lg:flex w-4 shrink-0 self-stretch cursor-col-resize items-start justify-center group select-none"
+          >
+            <div className="sticky top-28 h-[72vh] flex items-center justify-center w-full">
+              <div
+                className={`h-full w-[2px] rounded-full transition-colors duration-150 ${
+                  isDraggingSplit
+                    ? 'bg-[var(--accent)]'
+                    : 'bg-[var(--border)] group-hover:bg-[var(--accent)]'
+                }`}
+              />
+              <span
+                className={`absolute flex h-8 w-4 items-center justify-center rounded-md border shadow-sm transition-all duration-150 ${
+                  isDraggingSplit
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white scale-105'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)] group-hover:border-[var(--accent)] group-hover:text-[var(--accent)]'
+                }`}
+              >
+                <GripVertical className="h-3.5 w-3.5" />
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Right: Code Editor Studio + Custom Run Console */}
         <div
           className={`${mobileTab === 'statement' ? 'hidden' : 'block'} ${
             codeCollapsed ? 'lg:hidden' : 'lg:block'
-          } w-full lg:w-1/2 min-w-0 space-y-3.5 lg:sticky lg:top-24 transition-all duration-300 ease-swiss`}
+          } w-full min-w-0 space-y-3.5 lg:sticky lg:top-24`}
+          style={
+            isDesktopLg && !codeCollapsed
+              ? { width: `calc(${100 - leftPanePct}% - 8px)`, flexShrink: 0 }
+              : undefined
+          }
         >
           <div
             className={`overflow-hidden rounded-2xl border transition-colors duration-200 ${
@@ -940,18 +1158,21 @@ export const ProblemDetailPage: React.FC = () => {
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={handleRunSample}
+                    type="button"
+                    onClick={() => void handleRunCustom()}
                     disabled={running || submitting}
+                    title="Chạy thử code với Custom Input (Ctrl+Enter hoặc F9) — không lưu vào lịch sử nộp bài"
                     className={`inline-flex items-center gap-1.5 rounded-lg border active:scale-[0.98] px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider transition-all duration-200 disabled:opacity-50 ${
                       editorIsDark
-                        ? 'border-zinc-700 bg-zinc-900 hover:border-zinc-500 hover:bg-zinc-800 text-stone-200'
-                        : 'border-slate-300 bg-white hover:border-slate-900 hover:bg-slate-50 text-slate-800'
+                        ? 'border-zinc-700 bg-zinc-900 hover:border-emerald-500/70 hover:bg-zinc-800 text-stone-100'
+                        : 'border-slate-300 bg-white hover:border-emerald-600 hover:bg-emerald-50/40 text-slate-800'
                     }`}
                   >
                     <Play className="h-3.5 w-3.5 text-emerald-500" />
-                    {running ? 'RUNNING...' : 'CHẠY THỬ'}
+                    {running ? 'RUNNING...' : 'CHẠY THỬ (RUN)'}
                   </button>
                   <button
+                    type="button"
                     onClick={handleSubmit}
                     disabled={submitting || running}
                     className="noka-btn-primary py-1.5 px-4 font-mono text-xs font-semibold uppercase tracking-wider"
@@ -962,15 +1183,44 @@ export const ProblemDetailPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Editor Local Color Switcher Row */}
+              {/* Editor Local Color Switcher & Autocomplete Status Row */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-dashed border-black/10 dark:border-white/10">
-                <span
-                  className={`font-mono text-[10px] uppercase tracking-widest ${
-                    editorIsDark ? 'text-zinc-500' : 'text-slate-400'
-                  }`}
-                >
-                  AUTO-SAVE · EDITOR THEME
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                      autocompleteEnabled
+                        ? editorIsDark
+                          ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                          : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                        : editorIsDark
+                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                        : 'border-amber-300 bg-amber-50 text-amber-800'
+                    }`}
+                    title={
+                      autocompleteEnabled
+                        ? 'Gợi ý cú pháp (Autocomplete / IntelliSense) đang bật cho bài tập này'
+                        : 'Giáo viên đã tắt gợi ý cú pháp cho bài tập này'
+                    }
+                  >
+                    <Sparkles className="h-2.5 w-2.5" />
+                    {autocompleteEnabled ? 'AUTOCOMPLETE: ON' : 'AUTOCOMPLETE: OFF'}
+                  </span>
+                  {isDesktopLg && Math.abs(leftPanePct - 50) >= 2 && (
+                    <button
+                      type="button"
+                      onClick={resetSplitPane}
+                      title="Khôi phục tỉ lệ chia đôi 50/50 giữa Đề bài và IDE"
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                        editorIsDark
+                          ? 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900'
+                      }`}
+                    >
+                      <Columns2 className="h-2.5 w-2.5" />
+                      50/50
+                    </button>
+                  )}
+                </div>
                 <SurfaceModeToggle
                   value={editorSurfaceMode}
                   onChange={handleEditorSurfaceChange}
@@ -998,7 +1248,7 @@ export const ProblemDetailPage: React.FC = () => {
               onPasteCapture={handleEditorPasteCapture}
             >
               <Editor
-                height="470px"
+                height="420px"
                 language={language === 'python3' ? 'python' : 'cpp'}
                 theme={editorIsDark ? 'vs-dark' : 'light'}
                 value={code}
@@ -1013,74 +1263,294 @@ export const ProblemDetailPage: React.FC = () => {
                   automaticLayout: true,
                   tabSize: 4,
                   padding: { top: 14 },
+                  quickSuggestions: autocompleteEnabled,
+                  suggestOnTriggerCharacters: autocompleteEnabled,
+                  wordBasedSuggestions: autocompleteEnabled ? 'currentDocument' : 'off',
+                  snippetSuggestions: autocompleteEnabled ? 'inline' : 'none',
+                  parameterHints: { enabled: autocompleteEnabled },
+                  acceptSuggestionOnEnter: autocompleteEnabled ? 'on' : 'off',
+                  tabCompletion: autocompleteEnabled ? 'on' : 'off',
+                  inlineSuggest: { enabled: autocompleteEnabled },
+                  autoClosingBrackets: autocompleteEnabled ? 'always' : 'languageDefined',
+                  autoClosingQuotes: autocompleteEnabled ? 'always' : 'languageDefined',
+                  suggest: {
+                    showWords: autocompleteEnabled,
+                    showSnippets: autocompleteEnabled,
+                    showKeywords: autocompleteEnabled,
+                  },
                 }}
               />
             </div>
           </div>
 
-          {/* Sample Run Feedback Panel */}
-          {sampleResult && (
+          {/* IDE Custom Test / Console Panel */}
+          <div
+            className={`overflow-hidden rounded-2xl border text-xs transition-colors duration-200 ${
+              editorIsDark
+                ? 'border-zinc-800 bg-zinc-950 text-zinc-100'
+                : 'border-slate-200 bg-white text-slate-900 shadow-sm'
+            }`}
+          >
+            {/* Console Header */}
             <div
-              className={`rounded-2xl border p-4 space-y-2.5 text-xs animate-fade-in ${
+              className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b ${
                 editorIsDark
-                  ? 'border-zinc-800 bg-zinc-950 text-zinc-100'
-                  : 'border-slate-200 bg-white text-slate-900'
+                  ? 'border-zinc-800 bg-zinc-900/70'
+                  : 'border-slate-200 bg-slate-50/90'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setConsoleOpen((v) => !v)}
+                className="inline-flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider text-left"
+              >
+                <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                <span>CHẠY THỬ (CUSTOM TEST CONSOLE)</span>
                 <span
-                  className={`inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${
-                    editorIsDark ? 'text-zinc-400' : 'text-slate-500'
+                  className={`font-normal normal-case text-[10px] ${
+                    editorIsDark ? 'text-zinc-500' : 'text-slate-400'
                   }`}
                 >
-                  <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-                  SAMPLE RUN OUTPUT
+                  (Ctrl+Enter / F9)
                 </span>
-                <div className="flex items-center gap-2 font-mono">
-                  <VerdictBadge verdict={sampleResult.verdict} />
-                  <span className={editorIsDark ? 'text-zinc-400' : 'text-slate-500'}>
-                    {sampleResult.execution_time_ms} ms
-                  </span>
-                </div>
-              </div>
-              {sampleResult.compile_output && (
-                <pre
-                  className={`rounded-xl border p-3 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap leading-relaxed ${
-                    editorIsDark
-                      ? 'border-rose-500/30 bg-rose-950/35 text-rose-200'
-                      : 'border-rose-200 bg-rose-50 text-rose-800'
-                  }`}
-                >
-                  {sampleResult.compile_output}
-                </pre>
-              )}
-              {sampleResult.stdout && (
-                <div className="space-y-1">
-                  <div
-                    className={`font-mono text-[10px] uppercase tracking-widest ${
-                      editorIsDark ? 'text-zinc-500' : 'text-slate-500'
-                    }`}
-                  >
-                    STDOUT
+                {consoleOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 opacity-60" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                )}
+              </button>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {runResult && (
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[11px] mr-1">
+                    {runResult.status === 'OK' && runResult.is_matched === true ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-600 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" /> Khớp kết quả
+                      </span>
+                    ) : runResult.status === 'OK' && runResult.is_matched === false ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-600 dark:text-rose-300">
+                        <XCircle className="h-3 w-3" /> Khác kết quả
+                      </span>
+                    ) : runResult.status === 'OK' ? (
+                      <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-600 dark:text-emerald-300">
+                        OK
+                      </span>
+                    ) : (
+                      <VerdictBadge verdict={runResult.status} />
+                    )}
+                    <span className={editorIsDark ? 'text-zinc-400' : 'text-slate-500'}>
+                      {runResult.time_ms} ms · {runResult.memory_used_mb} MB
+                    </span>
                   </div>
-                  <pre
-                    className={`rounded-xl border p-3 font-mono overflow-x-auto ${
+                )}
+
+                {displaySamples.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const s0 = displaySamples[0];
+                      setCustomInput(s0.input || '');
+                      setExpectedOutput(s0.output || '');
+                      setConsoleOpen(true);
+                    }}
+                    className={`rounded-md border px-2 py-1 font-mono text-[10px] font-semibold transition-colors ${
                       editorIsDark
-                        ? 'border-zinc-800 bg-zinc-900 text-stone-100'
-                        : 'border-slate-200 bg-slate-50 text-slate-900'
+                        ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900'
                     }`}
                   >
-                    {sampleResult.stdout}
-                  </pre>
-                </div>
-              )}
-              {sampleResult.checker_message && (
-                <div className={`font-mono text-[11px] ${editorIsDark ? 'text-zinc-400' : 'text-slate-500'}`}>
-                  {sampleResult.checker_message}
-                </div>
-              )}
+                    Lấy từ Ví dụ 1
+                  </button>
+                )}
+
+                {(customInput || expectedOutput) && (
+                  <button
+                    type="button"
+                    title="Xóa dữ liệu Input & Expected Output"
+                    onClick={() => {
+                      setCustomInput('');
+                      setExpectedOutput('');
+                      setRunResult(null);
+                    }}
+                    className={`rounded-md border p-1 transition-colors ${
+                      editorIsDark
+                        ? 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
             </div>
-          )}
+
+            {consoleOpen && (
+              <div className="p-3.5 space-y-3">
+                {/* Input & Expected Output side-by-side */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label
+                        className={`font-mono text-[10px] font-bold uppercase tracking-wider ${
+                          editorIsDark ? 'text-zinc-400' : 'text-slate-500'
+                        }`}
+                      >
+                        Input (Dữ liệu vào)
+                      </label>
+                      {displaySamples.length > 1 && (
+                        <div className="flex items-center gap-1">
+                          {displaySamples.slice(0, 4).map((s, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => {
+                                setCustomInput(s.input || '');
+                                setExpectedOutput(s.output || '');
+                              }}
+                              className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold border ${
+                                editorIsDark
+                                  ? 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white'
+                                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-400'
+                              }`}
+                            >
+                              VD{idx + 1}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <textarea
+                      rows={4}
+                      value={customInput}
+                      onChange={(e) => setCustomInput(e.target.value)}
+                      placeholder="Nhập dữ liệu đầu vào tùy ý cho chương trình..."
+                      className={`w-full rounded-xl border p-2.5 font-mono text-xs leading-relaxed focus:outline-none resize-y ${
+                        editorIsDark
+                          ? 'border-zinc-800 bg-zinc-900/90 text-zinc-100 placeholder:text-zinc-600 focus:border-orange-500'
+                          : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-slate-900'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      className={`block font-mono text-[10px] font-bold uppercase tracking-wider ${
+                        editorIsDark ? 'text-zinc-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Expected Output (Đầu ra kỳ vọng — tùy chọn)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={expectedOutput}
+                      onChange={(e) => setExpectedOutput(e.target.value)}
+                      placeholder="Để trống nếu chỉ muốn xem output thực tế..."
+                      className={`w-full rounded-xl border p-2.5 font-mono text-xs leading-relaxed focus:outline-none resize-y ${
+                        editorIsDark
+                          ? 'border-zinc-800 bg-zinc-900/90 text-zinc-100 placeholder:text-zinc-600 focus:border-orange-500'
+                          : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-slate-900'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                {/* Actual Output & Match/Error Feedback */}
+                {runResult && (
+                  <div className="space-y-2.5 pt-2 border-t border-dashed border-black/10 dark:border-white/10 animate-fade-in">
+                    {runResult.status === 'OK' && runResult.is_matched === true && (
+                      <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          Khớp kết quả — Đầu ra chương trình trùng khớp với Expected Output.
+                        </span>
+                        <span className="font-mono text-[11px]">{runResult.time_ms} ms</span>
+                      </div>
+                    )}
+
+                    {runResult.status === 'OK' && runResult.is_matched === false && (
+                      <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5">
+                          <XCircle className="h-4 w-4 shrink-0" />
+                          Khác kết quả — Đầu ra thực tế chưa khớp với Expected Output.
+                        </span>
+                        <span className="font-mono text-[11px]">{runResult.time_ms} ms</span>
+                      </div>
+                    )}
+
+                    {runResult.compile_output && (
+                      <div className="space-y-1">
+                        <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose-500">
+                          LỖI BIÊN DỊCH (COMPILE ERROR)
+                        </div>
+                        <pre
+                          className={`rounded-xl border p-3 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-52 ${
+                            editorIsDark
+                              ? 'border-rose-500/30 bg-rose-950/35 text-rose-200'
+                              : 'border-rose-200 bg-rose-50 text-rose-800'
+                          }`}
+                        >
+                          {runResult.compile_output}
+                        </pre>
+                      </div>
+                    )}
+
+                    {runResult.status !== 'CE' && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`font-mono text-[10px] font-bold uppercase tracking-widest ${
+                              editorIsDark ? 'text-zinc-400' : 'text-slate-500'
+                            }`}
+                          >
+                            Actual Output (Kết quả chương trình in ra)
+                          </span>
+                          <span
+                            className={`font-mono text-[10px] ${
+                              editorIsDark ? 'text-zinc-500' : 'text-slate-500'
+                            }`}
+                          >
+                            {runResult.status} · {runResult.time_ms} ms · {runResult.memory_used_mb} MB
+                          </span>
+                        </div>
+                        <pre
+                          className={`rounded-xl border p-3 font-mono text-xs overflow-x-auto min-h-[44px] max-h-56 leading-relaxed whitespace-pre-wrap ${
+                            editorIsDark
+                              ? 'border-zinc-800 bg-zinc-900 text-stone-100'
+                              : 'border-slate-200 bg-slate-50 text-slate-900'
+                          }`}
+                        >
+                          {runResult.stdout !== ''
+                            ? runResult.stdout
+                            : '(Chương trình không in ra dữ liệu nào trên stdout)'}
+                        </pre>
+                      </div>
+                    )}
+
+                    {runResult.stderr && (
+                      <div className="space-y-1">
+                        <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-500">
+                          STDERR / RUNTIME DIAGNOSTICS
+                        </div>
+                        <pre
+                          className={`rounded-xl border p-3 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-40 ${
+                            editorIsDark
+                              ? 'border-amber-500/30 bg-amber-950/30 text-amber-200'
+                              : 'border-amber-200 bg-amber-50 text-amber-900'
+                          }`}
+                        >
+                          {runResult.stderr}
+                        </pre>
+                      </div>
+                    )}
+
+                    {runResult.message && runResult.status !== 'OK' && runResult.status !== 'CE' && (
+                      <div className="font-mono text-[11px] text-rose-500">{runResult.message}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Judge Result & Technical Square Test Matrix */}
           {latestSub && (

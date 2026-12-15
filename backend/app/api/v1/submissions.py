@@ -27,7 +27,11 @@ from backend.app.core.security import (
     require_roles,
 )
 from backend.app.core.storage import BaseStorage, get_storage
-from backend.app.schemas.schemas import RunSampleRequest, SubmissionCreateRequest
+from backend.app.schemas.schemas import (
+    CustomRunRequest,
+    RunSampleRequest,
+    SubmissionCreateRequest,
+)
 from backend.app.services.submission_service import hard_delete_submission_rows
 from judge.languages.registry import list_languages
 from judge.worker.worker import JudgeEngine
@@ -97,6 +101,43 @@ def run_sample(
             checker_type=prob.get("checker_type", "standard"),
             checker_source=checker_source,
             checker_language=prob.get("checker_language") or "python3",
+        )
+
+
+@router.post("/run")
+def run_custom_code(
+    payload: CustomRunRequest,
+    current_user: dict = Depends(get_current_user),
+    db: Database = Depends(get_db),
+):
+    """
+    Ephemeral IDE Custom Run endpoint (ZERO Neon DB writes, ZERO Cloudflare R2 storage).
+    Executes inside Judge Worker's global concurrency Semaphore with strict caps
+    (<= 3s wall/CPU time, <= 256MB memory, <= 16KB stdout/stderr) and deletes temp files immediately.
+    """
+    time_limit_ms = 2500
+    memory_limit_mb = 256
+    if payload.problem_id is not None:
+        prob = db.fetchone(
+            "SELECT * FROM problems WHERE id = %s AND deleted_at IS NULL",
+            (payload.problem_id,),
+        )
+        if not prob:
+            raise HTTPException(status_code=404, detail="Problem not found.")
+        ensure_problem_access(db, prob, current_user, contest_id=payload.contest_id)
+        time_limit_ms = min(3000, max(500, int(prob.get("time_limit_ms") or 2000)))
+        memory_limit_mb = min(256, max(64, int(prob.get("memory_limit_mb") or 256)))
+
+    engine = JudgeEngine()
+    with judge_execution_slot():
+        return engine.run_custom(
+            source_code=payload.source_code,
+            language_id=payload.language,
+            custom_input=payload.custom_input,
+            expected_output=payload.expected_output,
+            time_limit_ms=time_limit_ms,
+            memory_limit_mb=memory_limit_mb,
+            max_output_bytes=16384,
         )
 
 

@@ -306,6 +306,34 @@ export const api = {
   listLanguages: () => request<{ items: any[] }>('/submissions/languages', { cacheTtlMs: 300_000 }),
   runSample: (payload: any) =>
     request<any>('/submissions/run-sample', { method: 'POST', body: JSON.stringify(payload) }),
+  runCustomCode: async (payload: {
+    source_code: string;
+    language: string;
+    custom_input: string;
+    expected_output?: string;
+    problem_id?: number;
+    contest_id?: number;
+  }): Promise<any> => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${BRAND_CONFIG.apiBaseUrl}/submissions/run`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `Chạy thử thất bại (${res.status})`;
+      try {
+        const err = await res.json();
+        if (typeof err?.detail === 'string') msg = err.detail;
+      } catch {
+        // Ignore non-JSON error
+      }
+      throw new Error(msg);
+    }
+    return res.json();
+  },
   submitCode: (payload: any) =>
     request<any>('/submissions', { method: 'POST', body: JSON.stringify(payload) }),
   listSubmissions: (params: Record<string, string | number | undefined>) => {

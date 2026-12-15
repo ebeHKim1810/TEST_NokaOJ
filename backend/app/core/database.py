@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS problems (
     difficulty VARCHAR(16) NOT NULL DEFAULT 'easy',
     visibility VARCHAR(16) NOT NULL DEFAULT 'public',
     submission_retention_mode VARCHAR(16) NOT NULL DEFAULT 'latest',
+    enable_autocomplete BOOLEAN NOT NULL DEFAULT 1,
     checker_type VARCHAR(32) NOT NULL DEFAULT 'standard',
     checker_storage_key TEXT NULL,
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -486,6 +487,8 @@ class Database:
                     conn.execute("ALTER TABLE problems ADD COLUMN explanation TEXT NULL")
                 if "samples" not in p_cols:
                     conn.execute("ALTER TABLE problems ADD COLUMN samples TEXT NOT NULL DEFAULT '[]'")
+                if "enable_autocomplete" not in p_cols:
+                    conn.execute("ALTER TABLE problems ADD COLUMN enable_autocomplete BOOLEAN NOT NULL DEFAULT 1")
                 cols = {row[1] for row in conn.execute("PRAGMA table_info(contests)").fetchall()}
                 if "is_hidden" not in cols:
                     conn.execute("ALTER TABLE contests ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT 0")
