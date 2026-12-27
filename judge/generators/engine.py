@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from judge.compilers.compiler import CompilerManager
 from judge.generators.templates import expand_profile_plan, generate_template_input
 from judge.generators.validator import InputValidator, generate_structured_input
+from judge.remote import remotable
 from judge.sandbox.runner import SandboxRunner, create_exec_temp_dir
 
 MAX_BATCH_INPUT_FILES = 200
@@ -152,6 +153,7 @@ class TestcaseGeneratorEngine:
             memory_kb=ref_res.memory_kb,
         )
 
+    @remotable
     def generate(
         self,
         mode: str,

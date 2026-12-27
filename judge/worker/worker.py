@@ -18,6 +18,7 @@ from judge.checkers.checker import (
     strip_all_whitespace,
 )
 from judge.compilers.compiler import CompilerManager
+from judge.remote import remotable
 from judge.sandbox.runner import SandboxRunner, create_exec_temp_dir
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] [JUDGE] %(levelname)s: %(message)s")
@@ -68,6 +69,7 @@ class JudgeEngine:
         self.sandbox = sandbox or SandboxRunner()
         self.compiler = compiler or CompilerManager()
 
+    @remotable
     def run_sample(
         self,
         source_code: str,
@@ -152,6 +154,7 @@ class JudgeEngine:
         """Ignore all whitespace & newlines to match Standard Checker 100%."""
         return strip_all_whitespace(text)
 
+    @remotable
     def run_custom(
         self,
         source_code: str,
@@ -244,6 +247,7 @@ class JudgeEngine:
                 "message": msg,
             }
 
+    @remotable
     def judge_submission(
         self,
         source_code: str,

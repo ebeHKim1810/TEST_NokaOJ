@@ -1,0 +1,87 @@
+# HKKD_Judge on a single VPS. Host Nginx terminates HTTPS and proxies to the loopback ports below.
+# Always use through `hkkd` (deploy/hkkd.sh), which passes the right env files.
+name: hkkd
+
+services:
+  runner:
+    build:
+      context: ..
+      dockerfile: deploy/runner.Dockerfile
+    restart: unless-stopped
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    # Needed only to hand each job to its own unprivileged uid, stop it, and clean up after it.
+    cap_add: [SETUID, SETGID, CHOWN, KILL, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: ${RUNNER_MEM_MB:?}m
+    environment:
+      JUDGE_MODE: local_posix
+      JUDGE_WORK_DIR: /work
+      JUDGE_RUNNER_LISTEN: /run/judge/judge.sock
+      JUDGE_SLOTS: ${JUDGE_SLOTS:?}
+    tmpfs:
+      - /work:exec,nosuid,nodev,mode=0711,size=1g
+      - /tmp:nosuid,nodev,mode=0700,size=512m
+      - /dev/shm:noexec,nosuid,nodev,mode=0700,size=1m
+    volumes:
+      - judge_socket:/run/judge
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on: [runner]
+    env_file: [../.env]
+    environment:
+      APP_ENV: production
+      CORS_ORIGINS: https://${DOMAIN:?}
+      REDIS_URL: ""
+      JUDGE_DISPATCH_MODE: thread
+      JUDGE_RUNNER_SOCKET: /run/judge/judge.sock
+      JUDGE_MAX_CONCURRENT_THREADS: ${JUDGE_SLOTS:?}
+      JUDGE_REQUEUE_ON_START: "1"
+      DB_POOL_MIN_SIZE: "2"
+      DB_POOL_MAX_SIZE: "20"
+      # A whole classroom usually shares one public IP, so per-IP limits must fit ~30 students.
+      RATE_LIMIT_REQUESTS_PER_MINUTE: "6000"
+      SUBMIT_RATE_LIMIT_PER_MINUTE: "200"
+    # One process on purpose: caches and live standings are held in memory.
+    command: >
+      sh -c "cd /app/backend && alembic upgrade head && cd /app &&
+      exec uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+      --proxy-headers --forwarded-allow-ips '*'"
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - judge_socket:/run/judge
+      - storage:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_APP_NAME: HKKD_Judge
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:80"]
+
+  backup:
+    image: postgres:18-alpine
+    profiles: [tools]
+    env_file: [../.env]
+    # pg_dump needs a real session, so use Neon's direct host instead of its "-pooler" one.
+    entrypoint: ["sh", "-c", "pg_dump --no-owner --no-privileges \"$$(echo \"$$DATABASE_URL\" | sed 's/-pooler[.]/./')\""]
+
+volumes:
+  judge_socket:
+  storage:

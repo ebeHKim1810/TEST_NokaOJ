@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from judge.languages.registry import LanguageSpec, get_language
+from judge.sandbox.runner import current_sandbox_uid, run_compiler_as_sandbox_uid
 
 
 @dataclass
@@ -57,13 +58,21 @@ class CompilerManager:
                     "LC_ALL": "C.UTF-8",
                 }
             try:
-                proc = subprocess.run(
-                    cmd,
-                    cwd=work_dir,
-                    capture_output=True,
-                    timeout=self.compile_timeout_sec,
-                    env=safe_env,
-                )
+                if current_sandbox_uid():
+                    rc, out, timed_out = run_compiler_as_sandbox_uid(
+                        cmd, work_dir, safe_env, self.compile_timeout_sec
+                    )
+                    if timed_out:
+                        raise subprocess.TimeoutExpired(cmd, self.compile_timeout_sec)
+                    proc = subprocess.CompletedProcess(cmd, rc, stdout=out, stderr=b"")
+                else:
+                    proc = subprocess.run(
+                        cmd,
+                        cwd=work_dir,
+                        capture_output=True,
+                        timeout=self.compile_timeout_sec,
+                        env=safe_env,
+                    )
             except subprocess.TimeoutExpired:
                 return CompileResult(
                     success=False,

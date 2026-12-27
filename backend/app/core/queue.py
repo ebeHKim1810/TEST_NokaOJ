@@ -128,3 +128,12 @@ def enqueue_submission_job(
     )
     t.start()
     return "thread"
+
+def requeue_unfinished_submissions(db: Database, storage: BaseStorage) -> int:
+    """Re-dispatches submissions left PENDING/JUDGING when the previous process stopped (deploy, reboot)."""
+    rows = db.fetchall("SELECT id FROM submissions WHERE status != 'COMPLETED' ORDER BY id ASC")
+    for row in rows:
+        enqueue_submission_job(int(row["id"]), db, storage)
+    if rows:
+        logger.warning("Re-queued %d unfinished submission(s) after restart.", len(rows))
+    return len(rows)

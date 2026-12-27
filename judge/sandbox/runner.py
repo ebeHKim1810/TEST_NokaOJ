@@ -34,6 +34,7 @@ _POSIX_WRAPPER_C_SRC = r"""
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,22 @@ _POSIX_WRAPPER_C_SRC = r"""
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+
+/* Kills every process still owned by the sandbox uid (including setsid/double-fork escapees). */
+static void kill_all_of_uid(uid_t uid) {
+    for (int i = 0; i < 2; i++) {
+        pid_t k = fork();
+        if (k == 0) {
+            if (setresuid(uid, uid, uid) != 0) _exit(1);
+            kill(-1, SIGKILL);
+            _exit(0);
+        }
+        if (k > 0) waitpid(k, NULL, 0);
+    }
+}
 
 static long long monotonic_diff_ms(const struct timespec *start) {
     struct timespec now;
@@ -85,6 +102,11 @@ int main(int argc, char **argv) {
     unsigned long long fsize_bytes = strtoull(argv[4], NULL, 10);
     long long timeout_ms = strtoll(argv[5], NULL, 10);
 
+    /* Set only by the isolated runner service: run the program as this unprivileged uid. */
+    const char *drop_env = getenv("NOKA_DROP_UID");
+    uid_t drop_uid = drop_env ? (uid_t)strtoul(drop_env, NULL, 10) : 0;
+    unsetenv("NOKA_DROP_UID");
+
     int err_pipe[2];
     if (pipe(err_pipe) != 0) {
         return 3;
@@ -123,6 +145,22 @@ int main(int argc, char **argv) {
             rl.rlim_cur = (rlim_t)fsize_bytes;
             rl.rlim_max = (rlim_t)fsize_bytes;
             setrlimit(RLIMIT_FSIZE, &rl);
+        }
+        if (drop_uid > 0) {
+            struct rlimit core = {0, 0};
+            struct rlimit nproc = {64, 64};
+            struct rlimit nofile = {256, 256};
+            setrlimit(RLIMIT_CORE, &core);
+            setrlimit(RLIMIT_NPROC, &nproc);
+            setrlimit(RLIMIT_NOFILE, &nofile);
+            if (setgroups(0, NULL) != 0 ||
+                setresgid((gid_t)drop_uid, (gid_t)drop_uid, (gid_t)drop_uid) != 0 ||
+                setresuid(drop_uid, drop_uid, drop_uid) != 0) {
+                _exit(126);
+            }
+#ifdef __linux__
+            prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+#endif
         }
 
         execvp(argv[6], &argv[6]);
@@ -168,6 +206,7 @@ int main(int argc, char **argv) {
     }
 
     long long wall_ms = monotonic_diff_ms(&t_start);
+    if (drop_uid > 0) kill_all_of_uid(drop_uid);
     if (wall_ms < 0) wall_ms = 0;
 
     int exec_errno = 0;
@@ -275,8 +314,61 @@ def get_exec_work_root() -> str:
     return fallback
 
 
+# Unprivileged uid assigned to the current judging thread by judge.runner_service.
+# Unset everywhere else, in which case programs run as the calling user (previous behaviour).
+_sandbox_slot = threading.local()
+
+
+def set_sandbox_uid(uid: int) -> None:
+    _sandbox_slot.uid = uid
+
+
+def current_sandbox_uid() -> int:
+    return getattr(_sandbox_slot, "uid", 0)
+
+
 def create_exec_temp_dir(prefix: str = "noka_run_") -> tempfile.TemporaryDirectory:
-    return tempfile.TemporaryDirectory(prefix=prefix, dir=get_exec_work_root())
+    tmp = tempfile.TemporaryDirectory(prefix=prefix, dir=get_exec_work_root())
+    uid = current_sandbox_uid()
+    if uid:
+        os.chown(tmp.name, uid, uid)
+    return tmp
+
+
+def run_compiler_as_sandbox_uid(
+    cmd: List[str], work_dir: str, env: Dict[str, str], timeout_sec: int
+) -> "tuple[int, bytes, bool]":
+    """
+    Runs a compiler as the slot's unprivileged uid with CPU/RAM/file-size limits, because
+    compiling untrusted source can itself read files (#include) or exhaust memory.
+    Returns (exit_code, combined_output, timed_out).
+    """
+    wrapper = _get_posix_exec_wrapper()
+    if not wrapper:
+        raise RuntimeError("Sandbox wrapper is unavailable; refusing to compile untrusted code.")
+    meta_fd, meta_path = tempfile.mkstemp(prefix="noka_meta_", dir=get_exec_work_root())
+    os.close(meta_fd)
+    try:
+        with tempfile.TemporaryFile() as out:
+            subprocess.run(
+                [
+                    wrapper, meta_path, str(timeout_sec + 1), str(2048 * 1024 * 1024),
+                    str(256 * 1024 * 1024), str(timeout_sec * 1000),
+                ] + cmd,
+                cwd=work_dir,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env={**env, "TMPDIR": work_dir, "NOKA_DROP_UID": str(current_sandbox_uid())},
+                timeout=timeout_sec + 10,
+            )
+            out.seek(0)
+            output = out.read(65536)
+        with open(meta_path, "r", encoding="utf-8") as mf:
+            meta = dict(line.strip().split("=", 1) for line in mf if "=" in line)
+        return int(meta.get("exit_code", -1)), output, meta.get("timed_out") == "1"
+    finally:
+        os.remove(meta_path)
 
 
 def cleanup_stale_exec_dirs() -> int:
@@ -322,7 +414,7 @@ def _get_posix_exec_wrapper() -> Optional[str]:
             return None
 
         root = get_exec_work_root()
-        target_bin = os.path.join(root, ".noka_sandbox_exec_v1")
+        target_bin = os.path.join(root, ".noka_sandbox_exec_v2")
         if os.path.isfile(target_bin) and os.access(target_bin, os.X_OK):
             _CACHED_WRAPPER_PATH = target_bin
             return target_bin
@@ -635,6 +727,12 @@ class SandboxRunner:
         timeout_ms = max(200, int(time_limit_ms) + 150)
 
         wrapper_bin = _get_posix_exec_wrapper()
+        uid = current_sandbox_uid()
+        if uid:
+            if not wrapper_bin:
+                # Never fall back to running untrusted code as the (root) runner service user.
+                raise RuntimeError("Sandbox wrapper is unavailable; refusing to run untrusted code.")
+            safe_env["NOKA_DROP_UID"] = str(uid)
         if wrapper_bin:
             return self._run_posix_via_wrapper(
                 wrapper_bin=wrapper_bin,
@@ -677,7 +775,9 @@ class SandboxRunner:
         vmem_limit_bytes: int,
         fsize_bytes: int,
     ) -> ExecutionResult:
-        meta_fd, meta_path = tempfile.mkstemp(prefix="noka_meta_", dir=work_dir)
+        # With a dedicated uid the program can write to work_dir, so keep the result file out of its reach.
+        meta_dir = get_exec_work_root() if current_sandbox_uid() else work_dir
+        meta_fd, meta_path = tempfile.mkstemp(prefix="noka_meta_", dir=meta_dir)
         os.close(meta_fd)
 
         wrapper_cmd = [
