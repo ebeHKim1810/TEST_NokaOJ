@@ -15,7 +15,9 @@ if ! swapon --show | grep -q .; then
   fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
-echo 'vm.swappiness=10' > /etc/sysctl.d/90-hkkd.conf && sysctl -q --system
+# Ubuntu's crash reporter adds ~1s to every crashing submission, so turn it off.
+systemctl disable --now apport 2>/dev/null || true
+printf 'vm.swappiness=10\nkernel.core_pattern=core\n' > /etc/sysctl.d/90-hkkd.conf && sysctl -q --system
 
 # Allow every port sshd listens on, plus the one this session uses, before enabling the firewall.
 SSH_PORTS=$( { sshd -T | awk '$1=="port"{print $2}'; echo "${SSH_CONNECTION:-}" | awk '{print $4}'; } | grep -E '^[0-9]+$' | sort -u)
