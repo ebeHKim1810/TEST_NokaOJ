@@ -255,10 +255,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshPublicConfig = useCallback(async () => {
     try {
-      const [cfg, uiThemeRes] = await Promise.all([
-        api.getPublicConfig().catch(() => null),
-        api.getUiTheme().catch(() => null),
-      ]);
+      // Single endpoint returns site_name, allow_registration, ui_mode & ambient_effect
+      // (avoids redundant parallel request + extra CORS preflight on Railway Free).
+      const cfg = await api.getPublicConfig().catch(() => null);
       if (cfg?.site_name) {
         const resolvedSiteName = resolveSiteName(cfg.site_name);
         setSiteName(resolvedSiteName);
@@ -267,12 +266,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cfg && typeof cfg.allow_registration === 'boolean') {
         setAllowRegistration(cfg.allow_registration);
       }
-      const serverMode = uiThemeRes?.ui_mode || cfg?.ui_mode;
+      let serverMode = cfg?.ui_mode;
+      let serverEffect = cfg?.ambient_effect;
+      if (!serverMode || !serverEffect) {
+        const uiThemeRes = await api.getUiTheme().catch(() => null);
+        serverMode = serverMode || uiThemeRes?.ui_mode;
+        serverEffect = serverEffect || uiThemeRes?.ambient_effect;
+      }
       if (serverMode === 'classic' || serverMode === 'vip') {
         setUiModeState(serverMode);
         localStorage.setItem(UI_MODE_CACHE_KEY, serverMode);
       }
-      const serverEffect = uiThemeRes?.ambient_effect || cfg?.ambient_effect;
       if (serverEffect && VALID_AMBIENT.has(serverEffect)) {
         const normalized = serverEffect as AmbientEffect;
         setDefaultAmbientState(normalized);
@@ -284,8 +288,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    // Warm up stateless Backend + Neon DB in parallel right on first paint
-    api.pingHealth();
+    // Only send needed boot calls (refreshPublicConfig warms Backend + Neon DB in 1 round-trip).
     refreshPublicConfig();
     refreshUser();
   }, [refreshPublicConfig, refreshUser]);

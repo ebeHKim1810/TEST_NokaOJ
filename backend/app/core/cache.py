@@ -44,7 +44,7 @@ class InMemoryTTLCache:
             return cached
         val = loader()
         self.set(key, val, ttl_seconds=ttl_seconds)
-        return copy.deepcopy(val)
+        return val
 
     def invalidate_prefix(self, *prefixes: str) -> int:
         removed = 0

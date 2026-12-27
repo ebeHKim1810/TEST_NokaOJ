@@ -110,6 +110,8 @@ def list_contests(
     cache_key = f"contests:list:{'staff' if staff else 'user'}:{uid_scope}"
     cached = app_cache.get(cache_key)
     if cached is not None:
+        for item in cached.get("items", []):
+            item["status"] = _contest_status(item)
         return cached
 
     rows = db.fetchall(
@@ -117,7 +119,7 @@ def list_contests(
     )
     if not rows:
         res = {"items": []}
-        app_cache.set(cache_key, res, ttl_seconds=20.0)
+        app_cache.set(cache_key, res, ttl_seconds=60.0)
         return res
 
     cids = [int(r["id"]) for r in rows]
@@ -205,7 +207,7 @@ def list_contests(
         items.append(r)
 
     res = {"items": items}
-    app_cache.set(cache_key, res, ttl_seconds=20.0)
+    app_cache.set(cache_key, res, ttl_seconds=90.0)
     return res
 
 

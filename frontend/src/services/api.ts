@@ -134,14 +134,14 @@ export const api = {
       ui_mode?: 'vip' | 'classic';
       ambient_effect?: 'none' | 'snow' | 'sakura' | 'apricot' | 'stardust';
     }>('/admin/public-config', {
-      cacheTtlMs: 60_000,
+      cacheTtlMs: 180_000,
     }),
   getUiTheme: () =>
     request<{
       ui_mode: 'vip' | 'classic';
       ambient_effect?: 'none' | 'snow' | 'sakura' | 'apricot' | 'stardust';
     }>('/settings/ui-theme', {
-      cacheTtlMs: 30_000,
+      cacheTtlMs: 180_000,
     }),
   updateUiTheme: (payload: {
     ui_mode?: 'vip' | 'classic';
@@ -173,19 +173,29 @@ export const api = {
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== '') qs.set(k, String(v));
     });
-    return request<any>(`/problems?${qs.toString()}`, { cacheTtlMs: 30_000 });
+    return request<any>(`/problems?${qs.toString()}`, { cacheTtlMs: 60_000 });
   },
   getProblem: (codeOrId: string | number, contestId?: number | string) => {
     const qs = contestId ? `?contest_id=${encodeURIComponent(String(contestId))}` : '';
-    return request<any>(`/problems/${codeOrId}${qs}`, { cacheTtlMs: 45_000 });
+    return request<any>(`/problems/${codeOrId}${qs}`, { cacheTtlMs: 90_000 });
   },
   prefetchProblem: (codeOrId: string | number, contestId?: number | string) => {
     const qs = contestId ? `?contest_id=${encodeURIComponent(String(contestId))}` : '';
-    request<any>(`/problems/${codeOrId}${qs}`, { cacheTtlMs: 45_000 }).catch(() => {});
+    request<any>(`/problems/${codeOrId}${qs}`, { cacheTtlMs: 90_000 }).catch(() => {});
+  },
+  prefetchNavRoute: (path: string) => {
+    if (path === '/problems') {
+      request<any>('/problems?sort_by=code&sort_dir=asc&page=1&page_size=20', {
+        cacheTtlMs: 60_000,
+      }).catch(() => {});
+      request<any>('/problems/tags/all', { cacheTtlMs: 180_000 }).catch(() => {});
+    } else if (path === '/contests') {
+      request<any>('/contests', { cacheTtlMs: 45_000 }).catch(() => {});
+    }
   },
   listTags: () =>
     request<{ items: Array<{ id: number; name: string; slug: string }> }>('/problems/tags/all', {
-      cacheTtlMs: 60_000,
+      cacheTtlMs: 180_000,
     }),
   createProblem: (payload: any) =>
     request<any>('/problems', { method: 'POST', body: JSON.stringify(payload) }),
@@ -365,10 +375,10 @@ export const api = {
   },
 
   // Contests
-  listContests: () => request<any>('/contests', { cacheTtlMs: 20_000 }),
+  listContests: () => request<any>('/contests', { cacheTtlMs: 45_000 }),
   createContest: (payload: any) =>
     request<any>('/contests', { method: 'POST', body: JSON.stringify(payload) }),
-  getContest: (id: number | string) => request<any>(`/contests/${id}`, { cacheTtlMs: 20_000 }),
+  getContest: (id: number | string) => request<any>(`/contests/${id}`, { cacheTtlMs: 45_000 }),
   updateContest: (id: number | string, payload: Record<string, any>) =>
     request<any>(`/contests/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteContest: (id: number | string) =>

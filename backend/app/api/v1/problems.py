@@ -212,7 +212,7 @@ def list_tags(db: Database = Depends(get_db)):
     return app_cache.get_or_set(
         "tags:all",
         lambda: {"items": db.fetchall("SELECT id, name, slug FROM tags ORDER BY name ASC")},
-        ttl_seconds=60.0,
+        ttl_seconds=180.0,
     )
 
 
@@ -454,7 +454,7 @@ def list_problems(
 
     if not rows:
         empty_res = {"items": [], "total": 0, "page": page, "page_size": page_size}
-        app_cache.set(cache_key, empty_res, ttl_seconds=30.0)
+        app_cache.set(cache_key, empty_res, ttl_seconds=60.0)
         return empty_res
 
     # Batched O(1) queries to eliminate 5*N N+1 queries across up to 700+ problems
@@ -558,7 +558,7 @@ def list_problems(
         "page": page,
         "page_size": page_size,
     }
-    app_cache.set(cache_key, result, ttl_seconds=30.0)
+    app_cache.set(cache_key, result, ttl_seconds=120.0)
     return result
 
 
@@ -623,7 +623,7 @@ def get_problem(
                 if prob.get("checker_storage_key")
                 else ""
             )
-        app_cache.set(static_key, static_bundle, ttl_seconds=60.0)
+        app_cache.set(static_key, static_bundle, ttl_seconds=180.0)
 
     # If a student opens a problem inside a RUNNING accessible contest, auto-enroll them
     # in contest_participants so contest rules (such as block_old_code) engage immediately.

@@ -314,6 +314,7 @@ class Database:
         self._conn_created_at: Dict[int, float] = {}
         self._conn_last_used_at: Dict[int, float] = {}
         self._pool_recycle_sec = int(os.getenv("DB_POOL_RECYCLE_SECONDS", "240"))
+        self._pool_preping_sec = float(os.getenv("DB_POOL_PREPING_SECONDS", "60"))
         self._pool_min_conn = max(1, int(os.getenv("DB_POOL_MIN_SIZE", "1")))
         self._pool_max_conn = max(self._pool_min_conn, int(os.getenv("DB_POOL_MAX_SIZE", "8")))
         if not self.is_postgres:
@@ -369,8 +370,9 @@ class Database:
                     pass
                 continue
 
-            # Pre-ping idle connections (idle > 20s) to gracefully handle Neon scale-to-zero
-            if (now - last_used) >= 20.0:
+            # Pre-ping idle connections (default idle > 60s) to handle Neon scale-to-zero
+            # without adding an extra SELECT 1 round-trip on active back-to-back navigation.
+            if (now - last_used) >= self._pool_preping_sec:
                 try:
                     with conn.cursor() as cur:
                         cur.execute("SELECT 1")

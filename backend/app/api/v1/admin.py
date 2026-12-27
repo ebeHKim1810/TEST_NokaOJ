@@ -50,7 +50,7 @@ def get_public_ui_theme(db: Database = Depends(get_db)):
             "ambient_effect": _normalize_ambient_effect(kv.get("ambient_effect")),
         }
 
-    return app_cache.get_or_set("public_config:ui_theme", _load, ttl_seconds=60.0)
+    return app_cache.get_or_set("public_config:ui_theme", _load, ttl_seconds=180.0)
 
 
 @router.get("/public-config")
@@ -66,7 +66,7 @@ def get_public_config(db: Database = Depends(get_db)):
             "ambient_effect": _normalize_ambient_effect(kv.get("ambient_effect")),
         }
 
-    return app_cache.get_or_set("public_config:global", _load, ttl_seconds=60.0)
+    return app_cache.get_or_set("public_config:global", _load, ttl_seconds=180.0)
 
 
 @router.get("/stats")
@@ -97,7 +97,7 @@ def get_system_stats(
             "verdict_breakdown": verdict_rows,
         }
 
-    return app_cache.get_or_set("admin_stats:global", _load, ttl_seconds=30.0)
+    return app_cache.get_or_set("admin_stats:global", _load, ttl_seconds=60.0)
 
 
 @router.get("/storage-stats")

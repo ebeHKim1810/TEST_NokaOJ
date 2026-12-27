@@ -18,7 +18,7 @@ api_router = APIRouter(prefix="/api/v1")
 
 
 @api_router.get("/health", tags=["Health"])
-def api_health():
+async def api_health():
     """Ultra-lightweight healthcheck & keep-alive endpoint (zero DB/R2 queries)."""
     return {"status": "ok"}
 

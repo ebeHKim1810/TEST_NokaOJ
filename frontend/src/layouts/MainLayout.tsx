@@ -29,6 +29,7 @@ import {
 } from '../stores/AppContext';
 import { AmbientCanvasEffects } from '../components/AmbientCanvasEffects';
 import { MiniMusicPlayer } from '../components/MiniMusicPlayer';
+import { api } from '../services/api';
 
 function formatShortRole(role?: string): string {
   if (role === 'admin') return 'Admin';
@@ -470,6 +471,7 @@ export const MainLayout: React.FC = () => {
                     key={item.to}
                     to={item.to}
                     end={item.end}
+                    onMouseEnter={() => api.prefetchNavRoute(item.to)}
                     className={({ isActive }) =>
                       `inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-2.5 xl:px-3 py-2 rounded-lg text-sm xl:text-[15px] transition-colors ${
                         isActive
@@ -537,6 +539,7 @@ export const MainLayout: React.FC = () => {
                       key={item.to}
                       to={item.to}
                       end={item.end}
+                      onMouseEnter={() => api.prefetchNavRoute(item.to)}
                       className={({ isActive }) =>
                         `inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-2.5 xl:px-3 py-2 rounded-lg text-sm xl:text-[15px] tracking-tight transition-all duration-200 ease-swiss ${
                           isActive
