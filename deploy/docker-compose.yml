@@ -42,7 +42,9 @@ services:
       REDIS_URL: ""
       JUDGE_DISPATCH_MODE: thread
       JUDGE_RUNNER_SOCKET: /run/judge/judge.sock
-      JUDGE_MAX_CONCURRENT_THREADS: ${JUDGE_SLOTS:?}
+      # Jobs in flight. Most of their time is spent waiting on Neon/R2, so allow several;
+      # the runner's JUDGE_SLOTS is what limits CPU-heavy compiling and running.
+      JUDGE_MAX_CONCURRENT_THREADS: "8"
       JUDGE_REQUEUE_ON_START: "1"
       DB_POOL_MIN_SIZE: "2"
       DB_POOL_MAX_SIZE: "20"
