@@ -47,8 +47,8 @@ case "${1:-}" in
   restore-test)
     # Loads the newest off-site copy into a throwaway PostgreSQL. The real database is not touched.
     name="hkkd-restore-test-$$"
-    trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
-    docker run -d --rm --name "$name" --network none --memory 512m \
+    trap 'docker rm -fv "$name" >/dev/null 2>&1' EXIT
+    docker run -d --name "$name" --network none --memory 512m \
       -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine >/dev/null
     # Over TCP: the server only listens there once its first-start setup is finished.
     for _ in $(seq 30); do docker exec "$name" pg_isready -qh 127.0.0.1 -U postgres && break; sleep 1; done
