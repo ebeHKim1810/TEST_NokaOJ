@@ -30,6 +30,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { describeQueue, waitForJudgement } from '../services/judgeQueue';
 import { useApp } from '../stores/AppContext';
 import { DifficultyBadge, VerdictBadge } from '../components/StatusBadge';
 import { MarkdownLatex } from '../components/MarkdownLatex';
@@ -182,6 +183,9 @@ export const ProblemDetailPage: React.FC = () => {
   const [consoleOpen, setConsoleOpen] = useState(true);
   const [runResult, setRunResult] = useState<CustomRunResponse | null>(null);
   const [latestSub, setLatestSub] = useState<any>(null);
+  const [queueAhead, setQueueAhead] = useState<number | null>(null);
+  // Changes when another problem is opened, so an older submission stops updating this screen.
+  const screenRef = useRef(0);
   const [codeCollapsed, setCodeCollapsed] = useState(false);
   const [mobileTab, setMobileTab] = useState<'statement' | 'code'>('statement');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -319,6 +323,8 @@ export const ProblemDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!codeOrId) return;
+    screenRef.current += 1;
+    setSubmitting(false);
     setLoading(true);
     setLatestSub(null);
     setRunResult(null);
@@ -436,6 +442,8 @@ export const ProblemDetailPage: React.FC = () => {
     if (proctoring.active) {
       void proctoring.flushNow();
     }
+    const screen = screenRef.current;
+    const onThisScreen = () => screenRef.current === screen;
     setSubmitting(true);
     try {
       const sub = await api.submitCode({
@@ -444,14 +452,21 @@ export const ProblemDetailPage: React.FC = () => {
         source_code: code,
         ...(contestId ? { contest_id: contestId } : {}),
       });
-      setLatestSub(sub);
+      if (onThisScreen()) {
+        setQueueAhead(null);
+        setLatestSub(sub);
+      }
       toast(`Đã nộp bài #${sub.id}. Đang chấm...`, 'info');
-      // Poll until completed
       let current = sub;
-      for (let i = 0; i < 20 && current.status !== 'COMPLETED'; i++) {
-        await new Promise((r) => setTimeout(r, 800));
-        current = await api.getSubmission(sub.id);
-        setLatestSub(current);
+      if (sub.status !== 'COMPLETED') {
+        current = await waitForJudgement(sub.id, {
+          onQueue: (ahead) => onThisScreen() && setQueueAhead(ahead),
+          onUpdate: (updated) => onThisScreen() && setLatestSub(updated),
+        });
+        if (!current) {
+          toast(`Bài #${sub.id} vẫn đang chờ chấm. Xem kết quả ở Lịch sử nộp.`, 'info');
+          return;
+        }
       }
       // If judge completed inline without returning per-testcase results yet, fetch detail once
       if (
@@ -462,7 +477,7 @@ export const ProblemDetailPage: React.FC = () => {
         try {
           const detailed = await api.getSubmission(sub.id);
           current = detailed;
-          setLatestSub(detailed);
+          if (onThisScreen()) setLatestSub(detailed);
         } catch {
           // Keep existing summary payload if detail endpoint is unavailable
         }
@@ -472,7 +487,7 @@ export const ProblemDetailPage: React.FC = () => {
     } catch (err: any) {
       toast(err.message, 'error');
     } finally {
-      setSubmitting(false);
+      if (onThisScreen()) setSubmitting(false);
     }
   };
 
@@ -1594,7 +1609,14 @@ export const ProblemDetailPage: React.FC = () => {
                 )}
               </div>
 
-              {latestSub.status !== 'COMPLETED' && <div className="noka-shimmer-bar" />}
+              {latestSub.status !== 'COMPLETED' && (
+                <div className="space-y-2">
+                  <div role="status" className="font-mono text-[11px] font-semibold">
+                    {describeQueue(queueAhead)}
+                  </div>
+                  <div className="noka-shimmer-bar" />
+                </div>
+              )}
 
               {/* Technical Square Test Matrix Grid */}
               {Array.isArray(latestSub.results) && latestSub.results.length > 0 && (
@@ -1614,24 +1636,20 @@ export const ProblemDetailPage: React.FC = () => {
                       {latestSub.results.length} PASSED
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-6 gap-2 max-h-52 overflow-y-auto pr-0.5">
+                  <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
                     {latestSub.results.map((r: any, idx: number) => {
                       const style = getTestMatrixCellStyle(r.verdict, editorIsDark);
                       return (
                         <div
                           key={r.id || idx}
                           title={`${r.testcase_name || `Test #${idx + 1}`}: ${r.verdict} (${r.execution_time_ms} ms, ${r.memory_kb} KB)${r.checker_message ? ` — ${r.checker_message}` : ''}`}
-                          className={`rounded-lg border p-2 font-mono text-center flex flex-col items-center justify-center transition-transform duration-150 hover:scale-[1.03] ${style.box}`}
+                          className={`w-[68px] shrink-0 rounded-md border px-1 py-1 font-mono text-center leading-tight ${style.box}`}
                         >
-                          <span className="text-[9px] uppercase tracking-wider opacity-70">
-                            #{String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <span className={`text-xs font-bold leading-tight mt-0.5 ${style.code}`}>
-                            {r.verdict}
-                          </span>
-                          <span className="text-[9px] opacity-75 mt-0.5">
-                            {r.execution_time_ms ?? 0}ms
-                          </span>
+                          <div className="flex items-baseline justify-center gap-1">
+                            <span className="text-[9px] opacity-70">{String(idx + 1).padStart(2, '0')}</span>
+                            <span className={`text-[11px] font-bold ${style.code}`}>{r.verdict}</span>
+                          </div>
+                          <div className="text-[9px] opacity-75">{r.execution_time_ms ?? 0}ms</div>
                         </div>
                       );
                     })}

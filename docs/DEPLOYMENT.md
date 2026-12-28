@@ -105,3 +105,10 @@ Thiết lập tự gia hạn SSL định kỳ mỗi ngày bằng cron:
 - Sao lưu ngay: `./scripts/backup_db.sh` (tệp lưu tại `database/backups/`).
 - Khôi phục: `./scripts/restore_db.sh database/backups/noka_judge_YYYYMMDD_HHMMSS.sql.gz`.
 - Khuyến nghị thêm cron backup mỗi đêm lúc 02:00.
+
+## Sao lưu và khôi phục trên VPS
+
+- `hkkd backup` (tự chạy lúc 02:00 UTC mỗi ngày) lưu bản sao vào `/opt/hkkd/backups` (giữ 14 ngày) và gửi một bản mã hóa lên bucket R2, thư mục `db-backups/` (giữ 14 bản mới nhất).
+- `hkkd restore-test` tải bản mới nhất từ R2 và thử khôi phục vào một PostgreSQL tạm, không đụng tới database thật.
+- Bản trên R2 được mã hóa bằng `SECRET_KEY`. Hãy giữ một bản `.env` ở ngoài VPS; mất `SECRET_KEY` thì không mở được các bản này.
+- Bản sao chỉ gồm database. File testcase và mã nguồn bài nộp nằm trực tiếp trên R2.

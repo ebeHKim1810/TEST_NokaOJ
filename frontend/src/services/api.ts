@@ -196,6 +196,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   me: () => request<any>('/auth/me'),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ changed: boolean; access_token: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password, new_password }),
+    }),
 
   // Problems
   listProblems: (params: Record<string, string | number | undefined>) => {
@@ -384,6 +389,8 @@ export const api = {
     return request<any>(`/submissions?${qs.toString()}`, { cacheTtlMs: 10_000 });
   },
   getSubmission: (id: number | string) => request<any>(`/submissions/${id}`),
+  getSubmissionQueue: (id: number | string) =>
+    request<{ ahead: number | null }>(`/submissions/${id}/queue`),
   rejudgeSubmission: (id: number) =>
     request<any>(`/submissions/${id}/rejudge`, { method: 'POST' }),
   deleteSubmission: (id: number) =>

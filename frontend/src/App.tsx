@@ -1,18 +1,39 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './stores/AppContext';
 import { MainLayout } from './layouts/MainLayout';
-import { HomePage } from './pages/HomePage';
-import { LoginPage, RegisterPage } from './pages/AuthPages';
-import { ProblemsetPage } from './pages/ProblemsetPage';
-import { ProblemDetailPage } from './pages/ProblemDetailPage';
-import { SubmissionDetailPage, SubmissionsPage } from './pages/SubmissionsPage';
-import { ContestDetailPage, ContestsPage } from './pages/ContestsPage';
-import { ClassroomDetailPage, ClassroomsPage } from './pages/ClassroomsPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { AdminProblemManagerPage } from './pages/AdminProblemManagerPage';
+import { lazyPage, preloadWhenIdle } from './lazyPages';
+
+const loadHome = () => import('./pages/HomePage');
+const loadAuth = () => import('./pages/AuthPages');
+const loadProblemset = () => import('./pages/ProblemsetPage');
+const loadProblemDetail = () => import('./pages/ProblemDetailPage');
+const loadSubmissions = () => import('./pages/SubmissionsPage');
+const loadContests = () => import('./pages/ContestsPage');
+const loadClassrooms = () => import('./pages/ClassroomsPage');
+const loadAdminDashboard = () => import('./pages/AdminDashboardPage');
+const loadAdminProblems = () => import('./pages/AdminProblemManagerPage');
+
+const HomePage = lazyPage(loadHome, 'HomePage');
+const LoginPage = lazyPage(loadAuth, 'LoginPage');
+const RegisterPage = lazyPage(loadAuth, 'RegisterPage');
+const ProblemsetPage = lazyPage(loadProblemset, 'ProblemsetPage');
+const ProblemDetailPage = lazyPage(loadProblemDetail, 'ProblemDetailPage');
+const SubmissionsPage = lazyPage(loadSubmissions, 'SubmissionsPage');
+const SubmissionDetailPage = lazyPage(loadSubmissions, 'SubmissionDetailPage');
+const ContestsPage = lazyPage(loadContests, 'ContestsPage');
+const ContestDetailPage = lazyPage(loadContests, 'ContestDetailPage');
+const ClassroomsPage = lazyPage(loadClassrooms, 'ClassroomsPage');
+const ClassroomDetailPage = lazyPage(loadClassrooms, 'ClassroomDetailPage');
+const AdminDashboardPage = lazyPage(loadAdminDashboard, 'AdminDashboardPage');
+const AdminProblemManagerPage = lazyPage(loadAdminProblems, 'AdminProblemManagerPage');
 
 export const App: React.FC = () => {
+  useEffect(() => {
+    // The pages students use; admin pages load only when opened.
+    preloadWhenIdle([loadContests, loadProblemset, loadProblemDetail, loadSubmissions, loadHome, loadClassrooms]);
+  }, []);
+
   return (
     <AppProvider>
       <BrowserRouter>

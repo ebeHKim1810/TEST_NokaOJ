@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Ban,
@@ -7,6 +7,7 @@ import {
   Code2,
   FileCode,
   Flower2,
+  KeyRound,
   LogOut,
   Menu,
   Shield,
@@ -27,6 +28,7 @@ import {
   AppTheme,
   useApp,
 } from '../stores/AppContext';
+import { ChangePasswordDialog } from '../components/ChangePasswordDialog';
 import { AmbientCanvasEffects } from '../components/AmbientCanvasEffects';
 import { MiniMusicPlayer } from '../components/MiniMusicPlayer';
 import { api } from '../services/api';
@@ -64,6 +66,7 @@ export const MainLayout: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [lastNonNoneEffect, setLastNonNoneEffect] = useState<AmbientEffect>('snow');
   const appearanceRef = useRef<HTMLDivElement | null>(null);
@@ -318,11 +321,15 @@ export const MainLayout: React.FC = () => {
     <div className="flex items-center gap-2 lg:gap-2.5 shrink-0">
       {renderUnifiedAppearancePopover()}
 
+      {/* On phones the account controls are in the menu: there is no room for them here. */}
       {user ? (
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div
-            title={`${displayName}${user.full_name && user.full_name.trim() !== user.username ? ` (@${user.username})` : ''} · ${user.roles?.[0] || 'student'}`}
-            className="flex h-10 items-center gap-2 max-w-[140px] sm:max-w-[180px] lg:max-w-[215px] min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5"
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setChangingPassword(true)}
+            aria-label={`Đổi mật khẩu tài khoản ${displayName}`}
+            title={`${displayName}${user.full_name && user.full_name.trim() !== user.username ? ` (@${user.username})` : ''} · ${user.roles?.[0] || 'student'} · Bấm để đổi mật khẩu`}
+            className="flex h-10 items-center gap-2 max-w-[140px] sm:max-w-[180px] lg:max-w-[215px] min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 hover:border-[var(--accent)] transition-colors"
           >
             <span
               className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
@@ -336,7 +343,7 @@ export const MainLayout: React.FC = () => {
             <span className="shrink-0 whitespace-nowrap rounded bg-[var(--bg-surface)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
               {roleShort}
             </span>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -408,6 +415,33 @@ export const MainLayout: React.FC = () => {
             </NavLink>
           );
         })}
+
+        {user && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setChangingPassword(true);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-base font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] transition-colors"
+          >
+            <KeyRound className="h-5 w-5 shrink-0" />
+            <span>Đổi mật khẩu</span>
+          </button>
+        )}
+        {user && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              handleLogout();
+            }}
+            className="flex sm:hidden w-full min-w-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-base font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] transition-colors"
+          >
+            <LogOut className="h-5 w-5 shrink-0" />
+            <span className="truncate">Đăng xuất ({displayName})</span>
+          </button>
+        )}
 
         {!user && (
           <div className="flex sm:hidden gap-2 pt-2 border-t border-[var(--border)]">
@@ -574,8 +608,18 @@ export const MainLayout: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 pt-7 pb-10 animate-fade-in">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="py-16 text-center font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+              Đang tải...
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
+
+      {user && changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
 
       {/* Architectural Minimalist Footer */}
       {!isClassic && (

@@ -18,7 +18,11 @@ from backend.app.core.contest_access import (
 from backend.app.core.contest_events import notify_contest_standings_updated
 from backend.app.core.database import Database, get_db
 from backend.app.core.problem_access import ensure_problem_access
-from backend.app.core.queue import enqueue_submission_job, judge_execution_slot
+from backend.app.core.queue import (
+    enqueue_submission_job,
+    judge_execution_slot,
+    submissions_ahead,
+)
 from backend.app.core.security import (
     get_client_ip,
     get_current_user,
@@ -352,6 +356,18 @@ def list_submissions(
         "old_code_blocked": bool(blocking),
         "blocking_contests": [c["title"] for c in blocking],
     }
+
+
+@router.get("/{submission_id}/queue")
+def get_submission_queue(
+    submission_id: int,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Polled while a submission waits, so it only reads memory. `ahead` is null once the
+    submission is no longer queued here: read its result from the detail endpoint.
+    """
+    return {"ahead": submissions_ahead(submission_id)}
 
 
 @router.get("/{submission_id}")

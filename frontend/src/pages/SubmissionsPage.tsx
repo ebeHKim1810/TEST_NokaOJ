@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, Lock, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
+import { describeQueue, waitForJudgement } from '../services/judgeQueue';
 import { useApp } from '../stores/AppContext';
 import { VerdictBadge } from '../components/StatusBadge';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -426,6 +427,7 @@ export const SubmissionDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const { user, isStaff, toast } = useApp();
   const [sub, setSub] = useState<any>(null);
+  const [queueAhead, setQueueAhead] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -449,6 +451,18 @@ export const SubmissionDetailPage: React.FC = () => {
   useEffect(() => {
     load();
   }, [id]);
+
+  const waitingId = sub && sub.status !== 'COMPLETED' ? sub.id : null;
+  useEffect(() => {
+    if (waitingId === null) return;
+    let cancelled = false;
+    waitForJudgement(waitingId, { onQueue: setQueueAhead, isCancelled: () => cancelled })
+      .then((judged) => judged && setSub(judged))
+      .catch((err) => !cancelled && toast(err.message, 'error'));
+    return () => {
+      cancelled = true;
+    };
+  }, [waitingId]);
 
   const handleRejudge = async () => {
     if (!sub) return;
@@ -526,6 +540,13 @@ export const SubmissionDetailPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {waitingId !== null && (
+        <div role="status" className="noka-section p-4 space-y-2 font-mono text-xs font-semibold">
+          <div>{describeQueue(queueAhead)}</div>
+          <div className="noka-shimmer-bar" />
+        </div>
+      )}
 
       {sub.compile_output && (
         <div className="noka-section p-4 border-rose-200/80 dark:border-rose-900/60">

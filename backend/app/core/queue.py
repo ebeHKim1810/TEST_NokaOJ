@@ -1,11 +1,12 @@
 """Judge Job Queue abstraction: Redis in production, semaphore-throttled threads in stateless/cloud dev & inline in tests."""
 import gc
+import itertools
 import json
 import logging
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Iterator, Optional
+from typing import Dict, Iterator, Optional
 
 from backend.app.core.cache import invalidate_contest_scoreboard_cache, invalidate_submission_caches
 from backend.app.core.config import get_settings
@@ -18,6 +19,33 @@ logger = logging.getLogger("noka.queue")
 _semaphore_lock = threading.Lock()
 _judge_semaphore: Optional[threading.BoundedSemaphore] = None
 _judge_semaphore_limit: Optional[int] = None
+
+
+# Unfinished submissions of this process in arrival order (ticket -> submission id).
+_tickets = itertools.count()
+_unfinished: Dict[int, int] = {}
+_unfinished_lock = threading.Lock()
+
+
+def submissions_ahead(submission_id: int) -> Optional[int]:
+    """How many submissions are to be finished before this one; None if it is not in the queue."""
+    with _unfinished_lock:
+        for ahead, queued_id in enumerate(_unfinished.values()):
+            if queued_id == submission_id:
+                return ahead
+    return None
+
+
+def _join_queue(submission_id: int) -> int:
+    with _unfinished_lock:
+        ticket = next(_tickets)
+        _unfinished[ticket] = submission_id
+    return ticket
+
+
+def _leave_queue(ticket: int) -> None:
+    with _unfinished_lock:
+        _unfinished.pop(ticket, None)
 
 
 def get_judge_semaphore() -> threading.BoundedSemaphore:
@@ -91,6 +119,15 @@ def _run_serialized_submission(
                 logger.exception("Failed marking submission #%s as IE.", submission_id)
 
 
+def _run_queued_submission(
+    ticket: int, submission_id: int, db: Database, storage: BaseStorage
+) -> None:
+    try:
+        _run_serialized_submission(submission_id, db, storage)
+    finally:
+        _leave_queue(ticket)
+
+
 def enqueue_submission_job(
     submission_id: int,
     db: Database,
@@ -120,14 +157,20 @@ def enqueue_submission_job(
         _run_serialized_submission(submission_id, db, storage)
         return "inline"
 
+    ticket = _join_queue(submission_id)
     t = threading.Thread(
-        target=_run_serialized_submission,
-        args=(submission_id, db, storage),
+        target=_run_queued_submission,
+        args=(ticket, submission_id, db, storage),
         daemon=True,
         name=f"judge-sub-{submission_id}",
     )
-    t.start()
+    try:
+        t.start()
+    except RuntimeError:
+        _leave_queue(ticket)
+        raise
     return "thread"
+
 
 def requeue_unfinished_submissions(db: Database, storage: BaseStorage) -> int:
     """Re-dispatches submissions left PENDING/JUDGING when the previous process stopped (deploy, reboot)."""

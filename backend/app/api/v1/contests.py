@@ -35,7 +35,7 @@ from backend.app.core.security import (
     get_current_user,
     get_optional_user,
     is_staff,
-    load_user_by_id,
+    load_user_from_token,
     require_roles,
     verify_password,
 )
@@ -722,7 +722,7 @@ async def stream_contest_standings(
     if user is None and token:
         try:
             payload = decode_access_token(token)
-            user = load_user_by_id(db, int(payload["sub"]))
+            user = load_user_from_token(db, payload)
         except HTTPException:
             user = None
 

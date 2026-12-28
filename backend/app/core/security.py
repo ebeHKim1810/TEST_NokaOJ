@@ -116,7 +116,48 @@ def get_user_roles(db: Database, user_id: int) -> List[str]:
     return [r["name"] for r in rows]
 
 
+def password_version(password_hash: str) -> str:
+    """Short fingerprint put in tokens, so changing the password ends every older session."""
+    key = get_settings().secret_key.encode("utf-8")
+    return hmac.new(key, password_hash.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
+def create_user_token(user_id: int, username: str, roles: List[str], password_hash: str) -> str:
+    return create_access_token(
+        {
+            "sub": str(user_id),
+            "username": username,
+            "roles": roles,
+            "pv": password_version(password_hash),
+        }
+    )
+
+
+def load_user_from_token(db: Database, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The token's user, or None when the account is gone or its password changed since."""
+    user_id = int(payload["sub"])
+    record = _load_user_record(db, user_id)
+    token_version = payload.get("pv")  # absent in tokens issued before this check existed
+    if record and token_version and token_version != record["password_version"]:
+        # The cached record may be the stale side, so compare against the database once.
+        app_cache.invalidate_prefix(f"user_auth:{user_id}")
+        record = _load_user_record(db, user_id)
+        if record and token_version != record["password_version"]:
+            return None
+    return _public_user(record)
+
+
 def load_user_by_id(db: Database, user_id: int) -> Optional[Dict[str, Any]]:
+    return _public_user(_load_user_record(db, user_id))
+
+
+def _public_user(record: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if record is not None:
+        record.pop("password_version", None)
+    return record
+
+
+def _load_user_record(db: Database, user_id: int) -> Optional[Dict[str, Any]]:
     cache_key = f"user_auth:{user_id}"
     cached = app_cache.get(cache_key)
     if cached is not None:
@@ -124,7 +165,7 @@ def load_user_by_id(db: Database, user_id: int) -> Optional[Dict[str, Any]]:
 
     rows = db.fetchall(
         """
-        SELECT u.id, u.username, u.email, u.full_name, u.is_active, u.created_at,
+        SELECT u.id, u.username, u.email, u.full_name, u.is_active, u.created_at, u.password_hash,
                r.name AS role_name
         FROM users u
         LEFT JOIN user_roles ur ON ur.user_id = u.id
@@ -146,6 +187,7 @@ def load_user_by_id(db: Database, user_id: int) -> Optional[Dict[str, Any]]:
         "is_active": bool(first["is_active"]),
         "created_at": first["created_at"],
         "roles": roles,
+        "password_version": password_version(first["password_hash"]),
     }
     app_cache.set(cache_key, user, ttl_seconds=30.0)
     return user
@@ -161,7 +203,7 @@ def get_current_user(
             detail="Authentication required.",
         )
     payload = decode_access_token(credentials.credentials)
-    user = load_user_by_id(db, int(payload["sub"]))
+    user = load_user_from_token(db, payload)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -178,7 +220,7 @@ def get_optional_user(
         return None
     try:
         payload = decode_access_token(credentials.credentials)
-        return load_user_by_id(db, int(payload["sub"]))
+        return load_user_from_token(db, payload)
     except HTTPException:
         return None
 
