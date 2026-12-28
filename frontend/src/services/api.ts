@@ -1,4 +1,5 @@
 import { BRAND_CONFIG } from '../config/brand';
+import { ContestItem } from '../types';
 
 const TOKEN_KEY = 'noka_judge_token';
 
@@ -119,6 +120,35 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   return execute();
+}
+
+interface ContestLinkInfo {
+  id: number;
+  status: string;
+  has_password?: boolean;
+  password_verified?: boolean;
+}
+
+const CONTEST_CACHE_TTL_MS = 45_000;
+
+function prefetchContest(c: ContestLinkInfo): void {
+  // Upcoming contests need a fresh server_time for the countdown, and locked ones
+  // change as soon as the password is entered, so neither may come from an early fetch.
+  if (c.status === 'UPCOMING' || (c.has_password && !c.password_verified)) return;
+  request<any>(`/contests/${c.id}`, { cacheTtlMs: CONTEST_CACHE_TTL_MS }).catch(() => {});
+}
+
+/** Spread onto a contest link to start loading the contest just before it is opened. */
+export function contestPrefetchHandlers(c: ContestLinkInfo) {
+  const run = () => prefetchContest(c);
+  return { onMouseEnter: run, onFocus: run, onTouchStart: run };
+}
+
+/** The contest's row from the last loaded contest list, to show while its details load. */
+export function peekListedContest(id: string | number): ContestItem | null {
+  const key = `${getStoredToken() ? 'auth' : 'anon'}:${BRAND_CONFIG.apiBaseUrl}/contests`;
+  const items: ContestItem[] = responseCache.get(key)?.data?.items || [];
+  return items.find((c) => String(c.id) === String(id)) || null;
 }
 
 export const api = {
@@ -378,7 +408,7 @@ export const api = {
   listContests: () => request<any>('/contests', { cacheTtlMs: 45_000 }),
   createContest: (payload: any) =>
     request<any>('/contests', { method: 'POST', body: JSON.stringify(payload) }),
-  getContest: (id: number | string) => request<any>(`/contests/${id}`, { cacheTtlMs: 45_000 }),
+  getContest: (id: number | string) => request<any>(`/contests/${id}`, { cacheTtlMs: CONTEST_CACHE_TTL_MS }),
   updateContest: (id: number | string, payload: Record<string, any>) =>
     request<any>(`/contests/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteContest: (id: number | string) =>

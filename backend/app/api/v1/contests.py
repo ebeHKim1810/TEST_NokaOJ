@@ -14,9 +14,9 @@ from backend.app.core.contest_access import (
     contest_has_password,
     ensure_contest_access,
     ensure_contest_password_verified,
-    has_verified_contest_password,
     is_contest_restricted,
     is_user_allowed,
+    load_contest_with_facts,
 )
 from backend.app.core.contest_events import contest_event_hub
 from backend.app.core.database import Database, get_db
@@ -322,24 +322,20 @@ def get_contest(
     current_user: Optional[dict] = Depends(get_optional_user),
     db: Database = Depends(get_db),
 ):
-    c = _get_contest_or_404(db, contest_id)
-    ensure_contest_access(db, c, current_user)
+    loaded = load_contest_with_facts(db, contest_id, current_user)
+    if loaded is None:
+        raise HTTPException(status_code=404, detail="Contest not found.")
+    c, facts = loaded
+    ensure_contest_access(db, c, current_user, facts)
 
     c["status"] = _contest_status(c)
     c["server_time"] = datetime.now(timezone.utc).isoformat()
     c["is_hidden"] = bool(c.get("is_hidden"))
     c["block_old_code"] = bool(c.get("block_old_code"))
-    c["is_restricted"] = is_contest_restricted(db, contest_id)
-    c["is_registered"] = bool(
-        current_user
-        and db.fetchone(
-            "SELECT 1 FROM contest_participants WHERE contest_id = %s AND user_id = %s",
-            (contest_id, current_user["id"]),
-        )
-    )
+    c["is_restricted"] = facts["restricted"]
+    c["is_registered"] = facts["registered"]
     staff = is_staff(current_user)
-    verified = has_verified_contest_password(db, c, current_user)
-    _attach_password_fields(c, staff, verified)
+    _attach_password_fields(c, staff, facts["password_verified"])
 
     if c["requires_password"]:
         # Block problem list completely until the student unlocks the contest password

@@ -17,7 +17,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { api, clearApiCache } from '../services/api';
+import { api, clearApiCache, contestPrefetchHandlers, peekListedContest } from '../services/api';
 import { useApp } from '../stores/AppContext';
 import { ContestItem, ProctoringConfig } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -381,6 +381,7 @@ export const ContestsPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Link
                         to={`/contests/${c.id}`}
+                        {...contestPrefetchHandlers(c)}
                         onClick={(e) => openContestEntry(e, c)}
                         className="font-display font-bold group-hover:text-[var(--accent)] transition-colors"
                       >
@@ -465,6 +466,7 @@ export const ContestsPage: React.FC = () => {
                       )}
                       <Link
                         to={`/contests/${c.id}`}
+                        {...contestPrefetchHandlers(c)}
                         onClick={(e) => openContestEntry(e, c)}
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-primary)] group-hover:border-[var(--nav-pill-bg)] group-hover:bg-[var(--nav-pill-bg)] group-hover:text-[var(--nav-pill-fg)] transition-all duration-200"
                       >
@@ -908,7 +910,28 @@ export const ContestDetailPage: React.FC = () => {
   }
 
   if (!contest) {
-    return <div className="py-16 text-center font-mono text-xs uppercase tracking-wider text-stone-400">ĐANG TẢI KỲ THI...</div>;
+    const preview = id ? peekListedContest(id) : null;
+    return (
+      <div className="space-y-5">
+        {preview && (
+          <div className="noka-section p-5 space-y-1.5 border-b-2 border-b-zinc-950 dark:border-b-zinc-700">
+            <div className="flex flex-wrap items-center gap-2">
+              <Trophy className="h-4 w-4 text-orange-600 dark:text-orange-500" />
+              <ContestStatusBadge status={preview.status} />
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-stone-50">
+              {preview.title}
+            </h1>
+            <p className="font-mono text-xs text-stone-500 dark:text-zinc-400">
+              {new Date(preview.start_time).toLocaleString()} → {new Date(preview.end_time).toLocaleString()}
+            </p>
+          </div>
+        )}
+        <div className="py-16 text-center font-mono text-xs uppercase tracking-wider text-stone-400">
+          ĐANG TẢI KỲ THI...
+        </div>
+      </div>
+    );
   }
 
   return (

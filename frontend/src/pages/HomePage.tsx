@@ -10,7 +10,7 @@ import {
   Terminal,
   Trophy,
 } from 'lucide-react';
-import { api } from '../services/api';
+import { api, contestPrefetchHandlers } from '../services/api';
 import { useApp } from '../stores/AppContext';
 import { DifficultyBadge } from '../components/StatusBadge';
 import { ContestItem, ProblemSummary, SubmissionSummary } from '../types';
@@ -217,6 +217,7 @@ export const HomePage: React.FC = () => {
                       <td className="text-right">
                         <Link
                           to={`/contests/${c.id}`}
+                          {...contestPrefetchHandlers(c)}
                           className="text-xs font-medium hover:underline"
                           style={{ color: 'var(--accent)' }}
                         >
@@ -562,6 +563,7 @@ export const HomePage: React.FC = () => {
                   </div>
                   <Link
                     to={`/contests/${featuredContest.id}`}
+                    {...contestPrefetchHandlers(featuredContest)}
                     className="block font-display text-lg font-bold tracking-tight text-[var(--text-primary)] hover:underline line-clamp-2"
                   >
                     {featuredContest.title}
@@ -594,6 +596,7 @@ export const HomePage: React.FC = () => {
                       <Link
                         key={c.id}
                         to={`/contests/${c.id}`}
+                        {...contestPrefetchHandlers(c)}
                         className="group flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs hover:border-[var(--accent)] transition-colors"
                       >
                         <span className="font-medium text-[var(--text-primary)] truncate">
@@ -622,6 +625,7 @@ export const HomePage: React.FC = () => {
           {featuredContest ? (
             <Link
               to={`/contests/${featuredContest.id}`}
+              {...contestPrefetchHandlers(featuredContest)}
               className={
                 featuredContest.status === 'RUNNING'
                   ? 'noka-btn-primary w-full justify-between font-mono text-xs uppercase tracking-wider font-semibold'

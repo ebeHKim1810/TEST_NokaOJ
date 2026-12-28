@@ -374,9 +374,9 @@ class Database:
             # without adding an extra SELECT 1 round-trip on active back-to-back navigation.
             if (now - last_used) >= self._pool_preping_sec:
                 try:
+                    conn.autocommit = True
                     with conn.cursor() as cur:
                         cur.execute("SELECT 1")
-                    conn.rollback()
                 except Exception:
                     self._conn_created_at.pop(cid, None)
                     self._conn_last_used_at.pop(cid, None)
@@ -413,12 +413,18 @@ class Database:
         return adapted
 
     @contextmanager
-    def connection(self) -> Iterator[Any]:
+    def connection(self, autocommit: bool = False) -> Iterator[Any]:
+        """
+        `autocommit=True` is for a single statement: it skips the separate BEGIN and COMMIT
+        round trips, which matters because the database is remote.
+        """
         if self.is_postgres:
             pool = self._get_pg_pool()
             conn = self._checkout_pg_conn()
             broken = False
             try:
+                # Set on every checkout: pooled connections keep the previous user's mode.
+                conn.autocommit = autocommit
                 yield conn
                 conn.commit()
                 self._conn_last_used_at[id(conn)] = time.monotonic()
@@ -505,7 +511,7 @@ class Database:
         q = self._adapt_query(sql)
 
         def _op() -> Optional[Dict[str, Any]]:
-            with self.connection() as conn:
+            with self.connection(autocommit=True) as conn:
                 if self.is_postgres:
                     import psycopg2.extras  # type: ignore
 
@@ -524,7 +530,7 @@ class Database:
         q = self._adapt_query(sql)
 
         def _op() -> List[Dict[str, Any]]:
-            with self.connection() as conn:
+            with self.connection(autocommit=True) as conn:
                 if self.is_postgres:
                     import psycopg2.extras  # type: ignore
 
