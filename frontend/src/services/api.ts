@@ -539,6 +539,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username_or_email }),
     }),
+  removeStudent: (classroomId: number, studentId: number) =>
+    request<{ removed: boolean; student_id: number }>(`/classrooms/${classroomId}/students/${studentId}`, {
+      method: 'DELETE',
+    }),
   importStudents: (classroomId: number, file: File) => {
     const fd = new FormData();
     fd.append('file', file);

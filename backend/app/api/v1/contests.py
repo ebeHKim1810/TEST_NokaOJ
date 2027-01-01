@@ -862,6 +862,8 @@ def _compute_scoreboard_data(
                     "penalty": 0,
                     "submitted": False,
                     "pending": False,
+                    # The submission the score comes from, opened by clicking the cell
+                    "submission_id": None,
                 }
                 for cp in c_problems
             },
@@ -905,6 +907,12 @@ def _compute_scoreboard_data(
             scaled = min(pts, max(0, int(round(raw * pts / max_s))))
         else:
             scaled = 0
+        if (
+            verdict == "AC"
+            or cell["submission_id"] is None
+            or (verdict not in ("CE", "IE") and scaled >= cell["score"])
+        ):
+            cell["submission_id"] = sid
         if verdict == "AC":
             cell["solved"] = True
             if pid not in first_ac_done:

@@ -255,6 +255,7 @@ def list_submissions(
     verdict: str = "",
     date_from: str = "",
     contest_id: Optional[int] = None,
+    user_id: Optional[int] = None,
     page: int = 1,
     page_size: int = 25,
     current_user: Optional[dict] = Depends(get_optional_user),
@@ -317,6 +318,9 @@ def list_submissions(
     if contest_id is not None:
         where.append("s.contest_id = %s")
         params.append(contest_id)
+    if user_id is not None:
+        where.append("s.user_id = %s")
+        params.append(user_id)
 
     total_row = db.fetchone(
         f"""

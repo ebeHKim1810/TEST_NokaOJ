@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Plus, Upload, UserPlus, KeyRound } from 'lucide-react';
+import { Plus, Upload, UserMinus, UserPlus, KeyRound } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../stores/AppContext';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ClassroomItem } from '../types';
 
 export const ClassroomsPage: React.FC = () => {
@@ -136,6 +137,8 @@ export const ClassroomDetailPage: React.FC = () => {
   const [cls, setCls] = useState<any>(null);
   const [progress, setProgress] = useState<any>(null);
   const [studentQuery, setStudentQuery] = useState('');
+  const [removeTarget, setRemoveTarget] = useState<{ id: number; name: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [assignForm, setAssignForm] = useState({ title: '', due_at: '', problem_ids: '' });
 
   const load = () => {
@@ -160,6 +163,21 @@ export const ClassroomDetailPage: React.FC = () => {
       load();
     } catch (err: any) {
       toast(err.message, 'error');
+    }
+  };
+
+  const handleRemoveStudent = async () => {
+    if (!id || !removeTarget || removing) return;
+    setRemoving(true);
+    try {
+      await api.removeStudent(Number(id), removeTarget.id);
+      toast(`Đã xóa ${removeTarget.name} khỏi lớp.`, 'success');
+      setRemoveTarget(null);
+      load();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -296,6 +314,7 @@ export const ClassroomDetailPage: React.FC = () => {
                   <th className="text-right">Chưa làm</th>
                   <th className="text-right">Tổng điểm</th>
                   <th className="text-right">Lượt nộp</th>
+                  <th className="text-right">Xóa</th>
                 </tr>
               </thead>
               <tbody>
@@ -307,13 +326,41 @@ export const ClassroomDetailPage: React.FC = () => {
                     <td className="text-right font-mono text-zinc-500">{st.unsolved_count}</td>
                     <td className="text-right font-mono font-semibold">{st.total_score}</td>
                     <td className="text-right font-mono text-xs">{st.submission_count}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        title="Xóa học sinh khỏi lớp"
+                        aria-label={`Xóa ${st.full_name || st.username} khỏi lớp`}
+                        onClick={() => setRemoveTarget({ id: st.student_id, name: st.full_name || st.username })}
+                        className="inline-flex items-center justify-center rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                      >
+                        <UserMinus className="h-4 w-4" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
+                {(progress.students || []).length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-sm text-zinc-500">
+                      Lớp chưa có học sinh nào.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         </section>
       )}
+
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        title={`Xóa ${removeTarget?.name ?? ''} khỏi lớp?`}
+        description="Học sinh sẽ không còn thấy lớp này và các kỳ thi chỉ mở cho lớp. Tài khoản và các bài đã nộp vẫn được giữ nguyên, bạn có thể thêm lại sau."
+        confirmLabel={removing ? 'Đang xóa...' : 'Xóa khỏi lớp'}
+        danger
+        onConfirm={handleRemoveStudent}
+        onCancel={() => !removing && setRemoveTarget(null)}
+      />
     </div>
   );
 };

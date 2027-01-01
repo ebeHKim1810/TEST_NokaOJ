@@ -38,6 +38,7 @@ import {
 import { useContestProctoring } from '../hooks/useContestProctoring';
 import { ContestProctoringBanner } from '../components/ContestProctoringBanner';
 import { ContestProctoringPanel } from '../components/ContestProctoringPanel';
+import { ContestSubmissionModal, ContestSubmissionTarget } from '../components/ContestSubmissionModal';
 
 /** Format a Date or ISO string to local `YYYY-MM-DDTHH:mm` for datetime-local inputs. */
 function toDateTimeLocal(input: Date | string): string {
@@ -589,6 +590,7 @@ export const ContestDetailPage: React.FC = () => {
   const [sseConnected, setSseConnected] = useState(false);
   const sseRefreshTimerRef = useRef<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [viewing, setViewing] = useState<ContestSubmissionTarget | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -1350,7 +1352,14 @@ export const ContestDetailPage: React.FC = () => {
           ) : (
             /* Restored Original Contest Standings UI from main */
             <div className="space-y-2">
-              <div className="flex items-center justify-end gap-2 text-xs text-zinc-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                <span>
+                  {isStaff
+                    ? 'Nhấn vào ô điểm để xem code và kết quả chạy của thí sinh.'
+                    : user
+                    ? 'Nhấn vào ô điểm của bạn để xem lại code và kết quả chạy.'
+                    : ''}
+                </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="inline-block h-3.5 w-6 rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700" />
                   First AC (giải đúng đầu tiên)
@@ -1410,6 +1419,30 @@ export const ContestDetailPage: React.FC = () => {
                                   </td>
                                 );
                               }
+                              // The API enforces the same rule: staff see everyone, students only themselves
+                              const canOpen = isStaff || Number(user?.id) === Number(row.user_id);
+                              const openable = (content: React.ReactNode) =>
+                                canOpen ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Xem code bài ${p.label} của ${displayName}`}
+                                    onClick={() =>
+                                      setViewing({
+                                        userId: Number(row.user_id),
+                                        displayName,
+                                        problemId: Number(p.problem_id),
+                                        problemLabel: p.label,
+                                        problemTitle: p.title,
+                                        submissionId: cell.submission_id ?? null,
+                                      })
+                                    }
+                                    className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-stone-200/70 dark:hover:bg-zinc-700/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500"
+                                  >
+                                    {content}
+                                  </button>
+                                ) : (
+                                  content
+                                );
                               if (cell.solved) {
                                 const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
                                 const attemptTag = wrongCnt > 0 ? `+${wrongCnt}` : '+';
@@ -1421,7 +1454,7 @@ export const ContestDetailPage: React.FC = () => {
                                 if (cell.is_first_ac) {
                                   return (
                                     <td key={p.problem_id} className="text-center font-mono text-xs">
-                                      <div
+                                      {openable(<div
                                         title={acTitle}
                                         className="inline-flex flex-col items-center rounded-md bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/80 px-2.5 py-0.5"
                                       >
@@ -1431,18 +1464,18 @@ export const ContestDetailPage: React.FC = () => {
                                         <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80">
                                           {attemptTag} · {cell.time_min}m
                                         </span>
-                                      </div>
+                                      </div>)}
                                     </td>
                                   );
                                 }
                                 return (
                                   <td key={p.problem_id} className="text-center font-mono text-xs">
-                                    <div title={acTitle}>
+                                    {openable(<div title={acTitle}>
                                       <div className="font-semibold text-[#1F6F45] dark:text-[#98DFB5]">{cell.score}</div>
                                       <div className="text-[10px] text-zinc-400">
                                         {attemptTag} · {cell.time_min}m
                                       </div>
-                                    </div>
+                                    </div>)}
                                   </td>
                                 );
                               }
@@ -1450,7 +1483,7 @@ export const ContestDetailPage: React.FC = () => {
                                 const wrongCnt = Number(cell.wrong_attempts ?? cell.attempts ?? 0);
                                 return (
                                   <td key={p.problem_id} className="text-center font-mono text-xs">
-                                    <div
+                                    {openable(<><div
                                       className={
                                         cell.score > 0
                                           ? 'font-semibold text-amber-600 dark:text-amber-400'
@@ -1461,14 +1494,14 @@ export const ContestDetailPage: React.FC = () => {
                                     </div>
                                     {wrongCnt > 0 && (
                                       <div className="text-[10px] text-zinc-400">-{wrongCnt}</div>
-                                    )}
+                                    )}</>)}
                                   </td>
                                 );
                               }
                               if (cell.pending) {
                                 return (
                                   <td key={p.problem_id} className="text-center font-mono text-xs text-zinc-400">
-                                    ...
+                                    {openable('...')}
                                   </td>
                                 );
                               }
@@ -1488,6 +1521,10 @@ export const ContestDetailPage: React.FC = () => {
             </div>
           )}
         </>
+      )}
+
+      {viewing && (
+        <ContestSubmissionModal contestId={contest.id} target={viewing} onClose={() => setViewing(null)} />
       )}
 
       <ConfirmDialog

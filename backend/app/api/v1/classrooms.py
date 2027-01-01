@@ -8,6 +8,7 @@ from typing import List
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 
 from backend.app.core.audit import record_audit_log
+from backend.app.core.cache import invalidate_contest_caches
 from backend.app.core.database import Database, get_db
 from backend.app.core.security import (
     get_client_ip,
@@ -229,6 +230,45 @@ def add_student(
             (classroom_id, user["id"]),
         )
     return {"added": True, "student": user}
+
+
+@router.delete("/{classroom_id}/students/{student_id}")
+def remove_student(
+    classroom_id: int,
+    student_id: int,
+    request: Request,
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+):
+    """Removes the class membership only: the account and its submissions are kept."""
+    cls = db.fetchone(
+        "SELECT id, teacher_id FROM classrooms WHERE id = %s AND deleted_at IS NULL", (classroom_id,)
+    )
+    if not cls:
+        raise HTTPException(status_code=404, detail="Không tìm thấy lớp học.")
+    if not is_admin(current_user) and cls["teacher_id"] != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Chỉ giáo viên của lớp hoặc admin mới được xóa học sinh.")
+    member = db.fetchone(
+        "SELECT 1 FROM classroom_students WHERE classroom_id = %s AND student_id = %s",
+        (classroom_id, student_id),
+    )
+    if not member:
+        raise HTTPException(status_code=404, detail="Học sinh không thuộc lớp học này.")
+    db.execute(
+        "DELETE FROM classroom_students WHERE classroom_id = %s AND student_id = %s",
+        (classroom_id, student_id),
+    )
+    invalidate_contest_caches()  # contest lists and scoreboards depend on class membership
+    record_audit_log(
+        db,
+        current_user["id"],
+        "classroom.remove_student",
+        "classroom",
+        str(classroom_id),
+        get_client_ip(request),
+        {"student_id": student_id},
+    )
+    return {"removed": True, "student_id": student_id}
 
 
 @router.post("/{classroom_id}/students/import")
