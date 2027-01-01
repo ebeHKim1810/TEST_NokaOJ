@@ -361,6 +361,15 @@ class TestProblemAutoImport(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(seen, [True, False])
 
+    def test_repairs_backticked_math_and_literal_newlines(self) -> None:
+        from backend.app.services.problem_auto_import import _repair_ai_markdown
+
+        self.assertEqual(
+            _repair_ai_markdown(r"Dòng đầu `$N$`.\nDòng hai $a \neq b$, $x \ne y$ và `code`."),
+            "Dòng đầu $N$.\nDòng hai $a \\neq b$, $x \\ne y$ và `code`.",
+        )
+        self.assertEqual(_repair_ai_markdown("$$\n\\nabla f\n$$"), "$$\n\\nabla f\n$$")
+
     def test_stops_trying_models_when_time_budget_is_spent(self) -> None:
         calls = []
 

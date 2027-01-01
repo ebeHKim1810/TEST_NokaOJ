@@ -43,6 +43,7 @@ Yêu cầu bắt buộc:
 2. Chuyển đổi TOÀN BỘ biểu thức toán học, tên biến, chỉ số trên/dưới, bất đẳng thức, tập hợp, phân số, căn bậc hai thành cú pháp LaTeX chuẩn tương thích KaTeX:
    - Dùng `$...$` cho công thức cùng dòng (ví dụ: `$N \\le 10^5$`, `$a_i$`, `$\\frac{a}{b}$`, `$\\sqrt{n}$`).
    - Dùng `$$...$$` cho công thức đứng riêng dòng.
+   - KHÔNG bọc công thức trong dấu backtick; viết trực tiếp $N$.
    - Đảm bảo escape dấu gạch chéo ngược đúng chuẩn JSON (`\\\\le`, `\\\\frac`, `\\\\sqrt`, `\\\\dots`).
 3. Phân tách chính xác các trường:
    - `title`: Tên bài tập (nếu có trong tài liệu, nếu không thì để chuỗi rỗng `""`).
@@ -353,6 +354,18 @@ def extract_docx_content_in_memory(data: bytes) -> str:
     return "\n\n".join(blocks).strip()
 
 
+_MATH_SPAN_RE = re.compile(r"(\$\$.+?\$\$|\$[^$\n]+\$)", flags=re.DOTALL)
+
+
+def _repair_ai_markdown(text: str) -> str:
+    """Fixes two habits of small models: formulas wrapped in backticks, and "\\n" typed as text."""
+    s = re.sub(r"(?<!`)`\s*(\$[^`$\n]+\$)\s*`(?!`)", r"\1", text)
+    # Only outside math, where \n can also start a command such as \neq or \nabla
+    parts = _MATH_SPAN_RE.split(s)
+    parts[::2] = [p.replace("\\r\\n", "\n").replace("\\n", "\n") for p in parts[::2]]
+    return "".join(parts)
+
+
 def _parse_and_normalize_ai_json(raw_text: str) -> Dict[str, Any]:
     cleaned = (raw_text or "").strip()
     if cleaned.startswith("```"):
@@ -387,7 +400,7 @@ def _parse_and_normalize_ai_json(raw_text: str) -> Dict[str, Any]:
         if val is None:
             return ""
         s = str(val).replace("\r\n", "\n")
-        return s.strip("\n") if preserve_leading else s.strip()
+        return s.strip("\n") if preserve_leading else _repair_ai_markdown(s).strip()
 
     def _int_clamped(key: str, default: int, lo: int, hi: int) -> int:
         val = parsed.get(key)
@@ -414,7 +427,9 @@ def _parse_and_normalize_ai_json(raw_text: str) -> Dict[str, Any]:
                 continue
             s_in = _clean_sample(str(s_item.get("input") or "").replace("\r\n", "\n"))
             s_out = _clean_sample(str(s_item.get("output") or "").replace("\r\n", "\n"))
-            s_exp = str(s_item.get("explanation") or "").replace("\r\n", "\n").strip()
+            s_exp = _repair_ai_markdown(
+                str(s_item.get("explanation") or "").replace("\r\n", "\n")
+            ).strip()
             if s_in.strip() or s_out.strip() or s_exp:
                 clean_samples.append({"input": s_in, "output": s_out, "explanation": s_exp})
 
