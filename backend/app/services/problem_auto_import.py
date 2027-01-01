@@ -44,6 +44,7 @@ Yêu cầu bắt buộc:
    - Dùng `$...$` cho công thức cùng dòng (ví dụ: `$N \\le 10^5$`, `$a_i$`, `$\\frac{a}{b}$`, `$\\sqrt{n}$`).
    - Dùng `$$...$$` cho công thức đứng riêng dòng.
    - KHÔNG bọc công thức trong dấu backtick; viết trực tiếp $N$.
+   - Xuống dòng bằng ký tự xuống dòng thật, KHÔNG viết ra chữ "\\n" trong nội dung.
    - Đảm bảo escape dấu gạch chéo ngược đúng chuẩn JSON (`\\\\le`, `\\\\frac`, `\\\\sqrt`, `\\\\dots`).
 3. Phân tách chính xác các trường:
    - `title`: Tên bài tập (nếu có trong tài liệu, nếu không thì để chuỗi rỗng `""`).
@@ -416,6 +417,9 @@ def _parse_and_normalize_ai_json(raw_text: str) -> Dict[str, Any]:
         if s.startswith("```"):
             s = re.sub(r"^```[a-zA-Z0-9_-]*\n?", "", s)
             s = re.sub(r"\n?```$", "", s)
+        # A multi-line sample flattened into one line with "\\n" typed as text
+        if "\n" not in s.strip("\n"):
+            s = s.replace("\\r\\n", "\n").replace("\\n", "\n")
         return s.strip("\n")
 
     # Parse multi-sample array cleanly and keep backward-compatible sample_input/sample_output synced

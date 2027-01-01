@@ -370,6 +370,20 @@ class TestProblemAutoImport(unittest.TestCase):
         )
         self.assertEqual(_repair_ai_markdown("$$\n\\nabla f\n$$"), "$$\n\\nabla f\n$$")
 
+    def test_restores_flattened_sample_lines(self) -> None:
+        from backend.app.services.problem_auto_import import _parse_and_normalize_ai_json
+
+        raw = {
+            "samples": [
+                {"input": "4 100\\n1 2 3 4", "output": "6", "explanation": ""},
+                {"input": "1\nprintf(\"\\n\")", "output": "x", "explanation": ""},
+            ]
+        }
+        samples = _parse_and_normalize_ai_json(json.dumps(raw))["samples"]
+        self.assertEqual(samples[0]["input"], "4 100\n1 2 3 4")
+        # Real line breaks present: a typed backslash-n is genuine data
+        self.assertEqual(samples[1]["input"], "1\nprintf(\"\\n\")")
+
     def test_stops_trying_models_when_time_budget_is_spent(self) -> None:
         calls = []
 
