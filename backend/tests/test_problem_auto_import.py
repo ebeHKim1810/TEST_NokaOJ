@@ -8,6 +8,7 @@ import zipfile
 from typing import List
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from backend.app.services.problem_auto_import import (
@@ -311,6 +312,66 @@ class TestProblemAutoImport(unittest.TestCase):
                 )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["title"], "Fallback OK")
+
+    def _post_png_with(self, fake_post):
+        with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=fake_post)):
+            return self.client.post(
+                "/api/v1/problems/auto-import",
+                headers=self._headers(self.admin_token),
+                files={"file": ("de.png", VALID_PNG, "image/png")},
+            )
+
+    @staticmethod
+    def _gemini_ok() -> MagicMock:
+        ok = MagicMock(status_code=200)
+        payload = {
+            "title": "T",
+            "description": "D",
+            "samples": [{"input": "1", "output": "2", "explanation": "E"}],
+        }
+        ok.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]}
+        return ok
+
+    def test_low_thinking_and_samples_derive_legacy_fields(self) -> None:
+        configs = []
+
+        async def fake_post(url, headers=None, json=None):
+            configs.append(dict(json["generationConfig"]))
+            return self._gemini_ok()
+
+        with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-3.6-flash"}):
+            r = self._post_png_with(fake_post)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(configs[0]["thinkingConfig"], {"thinkingLevel": "minimal"})
+        self.assertNotIn("sample_input", configs[0]["responseSchema"]["properties"])
+        body = r.json()
+        self.assertEqual((body["sample_input"], body["sample_output"], body["explanation"]), ("1", "2", "E"))
+
+    def test_retries_without_thinking_when_model_rejects_it(self) -> None:
+        seen = []
+        bad = MagicMock(status_code=400, text="Thinking level is not supported for this model")
+
+        async def fake_post(url, headers=None, json=None):
+            has_thinking = "thinkingConfig" in json["generationConfig"]
+            seen.append(has_thinking)
+            return bad if has_thinking else self._gemini_ok()
+
+        with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-3.6-flash"}):
+            r = self._post_png_with(fake_post)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(seen, [True, False])
+
+    def test_stops_trying_models_when_time_budget_is_spent(self) -> None:
+        calls = []
+
+        async def fake_post(url, headers=None, json=None):
+            calls.append(url)
+            raise httpx.ReadTimeout("slow")
+
+        with patch("backend.app.services.problem_auto_import.GEMINI_TOTAL_BUDGET_S", 1.0):
+            r = self._post_png_with(fake_post)
+        self.assertEqual(r.status_code, 504)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

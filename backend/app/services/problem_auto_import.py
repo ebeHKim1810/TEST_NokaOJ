@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import time
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
@@ -20,6 +21,17 @@ from fastapi import HTTPException
 logger = logging.getLogger("noka.auto_import")
 
 MAX_AUTO_IMPORT_BYTES = 10 * 1024 * 1024  # 10 MB
+
+# One slow model must not stall the whole chain: cap each attempt and the total Gemini time.
+GEMINI_ATTEMPT_TIMEOUT_S = 45.0
+GEMINI_TOTAL_BUDGET_S = 90.0
+GEMINI_MIN_ATTEMPT_S = 8.0
+GEMINI_FALLBACK_MODELS = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+)
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -42,9 +54,6 @@ Yêu cầu bắt buộc:
      - `input`: Dữ liệu vào của ví dụ đó (giữ nguyên ĐÚNG ký tự xuống dòng và khoảng trắng, KHÔNG bọc trong dấu ``` hay ghi nhãn "Input:").
      - `output`: Dữ liệu ra của ví dụ đó (giữ nguyên ĐÚNG ký tự xuống dòng và khoảng trắng, KHÔNG bọc trong dấu ``` hay ghi nhãn "Output:").
      - `explanation`: Phần giải thích RIÊNG cho ví dụ đó (Markdown + LaTeX, để chuỗi rỗng `""` nếu ví dụ đó không có giải thích).
-   - `sample_input`: Dữ liệu vào của Ví dụ 1 (trùng với `samples[0].input`, để `""` nếu không có ví dụ).
-   - `sample_output`: Dữ liệu ra của Ví dụ 1 (trùng với `samples[0].output`, để `""` nếu không có ví dụ).
-   - `explanation`: Phần giải thích chung hoặc giải thích của Ví dụ 1 (để chuỗi rỗng `""` nếu không có).
    - `time_limit_ms`: Giới hạn thời gian tính bằng mili-giây (số nguyên, ví dụ 1 giây -> 1000, 2.5s -> 2500; mặc định 1000 nếu không nêu).
    - `memory_limit_mb`: Giới hạn bộ nhớ tính bằng MB (số nguyên, ví dụ 256 MB -> 256, 512 MB -> 512; mặc định 256 nếu không nêu).
 4. CHỈ trả về duy nhất một JSON object hợp lệ với đúng các khóa trên, không kèm bất kỳ văn bản giải thích nào bên ngoài JSON."""
@@ -69,9 +78,6 @@ GEMINI_RESPONSE_SCHEMA: Dict[str, Any] = {
                 "required": ["input", "output", "explanation"],
             },
         },
-        "sample_input": {"type": "STRING"},
-        "sample_output": {"type": "STRING"},
-        "explanation": {"type": "STRING"},
         "time_limit_ms": {"type": "INTEGER"},
         "memory_limit_mb": {"type": "INTEGER"},
     },
@@ -82,9 +88,6 @@ GEMINI_RESPONSE_SCHEMA: Dict[str, Any] = {
         "output_description",
         "constraints",
         "samples",
-        "sample_input",
-        "sample_output",
-        "explanation",
         "time_limit_ms",
         "memory_limit_mb",
     ],
@@ -446,6 +449,17 @@ def _parse_and_normalize_ai_json(raw_text: str) -> Dict[str, Any]:
     }
 
 
+def _gemini_thinking_level(model: str) -> Optional[str]:
+    """
+    Lowest thinking level the model accepts. Extraction needs no deep reasoning, and the default
+    ("medium" on Flash models) is the main source of latency. None = leave the model default.
+    """
+    m = re.match(r"gemini-(\d+)(?:\.(\d+))?-flash", model)
+    if not m or int(m.group(1)) != 3:
+        return None
+    return "low" if int(m.group(2) or 0) >= 8 else "minimal"
+
+
 async def _call_gemini_api(
     api_key: str,
     model: str,
@@ -453,6 +467,7 @@ async def _call_gemini_api(
     mime_type: str,
     raw_bytes: bytes,
     docx_text: Optional[str] = None,
+    timeout_s: float = GEMINI_ATTEMPT_TIMEOUT_S,
 ) -> Dict[str, Any]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     parts: List[Dict[str, Any]] = []
@@ -478,7 +493,7 @@ async def _call_gemini_api(
             }
         )
 
-    payload = {
+    payload: Dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": AUTO_IMPORT_SYSTEM_PROMPT}]},
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
@@ -488,13 +503,20 @@ async def _call_gemini_api(
         },
     }
 
+    thinking_level = _gemini_thinking_level(model)
+    if thinking_level:
+        payload["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking_level}
+
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
-            resp = await client.post(
-                url,
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json=payload,
-            )
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_s, connect=min(10.0, timeout_s))
+        ) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code == 400 and thinking_level and "thinking" in resp.text.lower():
+                # Model rejects this thinking level: retry once with its default.
+                del payload["generationConfig"]["thinkingConfig"]
+                resp = await client.post(url, headers=headers, json=payload)
     except httpx.TimeoutException:
         raise HTTPException(
             status_code=504,
@@ -698,19 +720,17 @@ async def auto_import_problem_from_bytes(
 
     if gemini_key:
         candidate_models: List[str] = []
-        for m in (
-            gemini_model,
-            "gemini-3.6-flash",
-            "gemini-3.5-flash",
-            "gemini-3.8-flash",
-            "gemini-3.1-flash-lite",
-            "gemini-flash-lite-latest",
-        ):
+        for m in (gemini_model, *GEMINI_FALLBACK_MODELS):
             if m and m not in candidate_models:
                 candidate_models.append(m)
 
         last_exc: Optional[HTTPException] = None
+        deadline = time.monotonic() + GEMINI_TOTAL_BUDGET_S
         for idx, m_name in enumerate(candidate_models):
+            remaining = deadline - time.monotonic()
+            if last_exc is not None and remaining < GEMINI_MIN_ATTEMPT_S:
+                break
+            started = time.monotonic()
             try:
                 result = await _call_gemini_api(
                     api_key=gemini_key,
@@ -719,6 +739,10 @@ async def auto_import_problem_from_bytes(
                     mime_type=canonical_mime,
                     raw_bytes=data,
                     docx_text=docx_text,
+                    timeout_s=min(GEMINI_ATTEMPT_TIMEOUT_S, remaining),
+                )
+                logger.info(
+                    "Auto-import (%s) via %s took %.1fs", kind, m_name, time.monotonic() - started
                 )
                 return result, f"gemini:{m_name}"
             except HTTPException as exc:

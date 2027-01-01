@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, FileText, Loader2, Sparkles, UploadCloud } from 'lucide-react';
+import { ClipboardPaste, FileCode2, FileText, Loader2, Sparkles, UploadCloud } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../stores/AppContext';
 import { AutoImportProblemResult } from '../types';
+import { shrinkImageForImport } from '../utils/shrinkImage';
+import { parseProblemText } from '../utils/parseProblemText';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_EXTS = ['.docx', '.pdf', '.png', '.jpg', '.jpeg', '.webp'];
+// Read and split in the browser, without the AI endpoint
+const TEXT_EXTS = ['.md', '.markdown', '.tex', '.txt'];
+const MAX_TEXT_CHARS = 500_000;
 const ALLOWED_MIMES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/pdf',
@@ -27,6 +32,39 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
   const [importing, setImporting] = useState(false);
   const [activeFileName, setActiveFileName] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
+  const [pastedText, setPastedText] = useState('');
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const importText = useCallback(
+    (text: string) => {
+      if (importing || disabled) return;
+      if (!text.trim()) {
+        toast('Chưa có nội dung LaTeX / Markdown để xử lý.', 'error');
+        return;
+      }
+      if (text.length > MAX_TEXT_CHARS) {
+        toast('Nội dung quá dài (tối đa 500.000 ký tự).', 'error');
+        return;
+      }
+      try {
+        const res = parseProblemText(text);
+        onImported(res);
+        const split = Boolean(
+          res.input_description || res.output_description || res.constraints || res.samples?.length
+        );
+        toast(
+          split
+            ? 'Đã điền đề bài vào form bên dưới. Vui lòng kiểm tra lại trước khi lưu.'
+            : 'Không thấy các mục Input / Output / Ví dụ nên toàn bộ nội dung được đưa vào phần mô tả.',
+          split ? 'success' : 'warning'
+        );
+      } catch {
+        toast('Không thể xử lý nội dung đã dán. Vui lòng kiểm tra lại.', 'error');
+      }
+    },
+    [disabled, importing, onImported, toast]
+  );
 
   const isValidFile = (file: File): string | null => {
     const lowerName = (file.name || '').toLowerCase();
@@ -36,7 +74,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
     const extOk = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
     const mimeOk = ALLOWED_MIMES.has((file.type || '').toLowerCase());
     if (!extOk && !mimeOk) {
-      return 'Định dạng không hỗ trợ. Vui lòng chọn .docx, .pdf hoặc ảnh (.png, .jpg, .jpeg, .webp).';
+      return 'Định dạng không hỗ trợ. Vui lòng chọn .docx, .pdf, ảnh (.png, .jpg, .jpeg, .webp) hoặc .md, .tex, .txt.';
     }
     if (file.size === 0) {
       return 'File tải lên bị trống.';
@@ -50,6 +88,15 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
   const processFile = useCallback(
     async (file: File) => {
       if (importing || disabled) return;
+      const lowerName = (file.name || '').toLowerCase();
+      if (TEXT_EXTS.some((ext) => lowerName.endsWith(ext)) && file.size <= MAX_FILE_BYTES) {
+        try {
+          importText(await file.text());
+        } catch {
+          toast('Không thể đọc file này. Vui lòng thử lại.', 'error');
+        }
+        return;
+      }
       const errMsg = isValidFile(file);
       if (errMsg) {
         toast(errMsg, 'error');
@@ -59,7 +106,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
       setImporting(true);
       setActiveFileName(file.name || 'Ảnh từ Clipboard');
       try {
-        const res = await api.autoImportProblem(file);
+        const res = await api.autoImportProblem(await shrinkImageForImport(file));
         onImported(res);
         toast(
           'Đã trích xuất xong đề bài! Vui lòng kiểm tra lại công thức và ví dụ mẫu trước khi lưu.',
@@ -72,7 +119,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
         setActiveFileName('');
       }
     },
-    [disabled, importing, onImported, toast]
+    [disabled, importText, importing, onImported, toast]
   );
 
   // Page-level Ctrl+V / Cmd+V listener for pasting problem screenshots directly
@@ -82,6 +129,10 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
       const items = e.clipboardData?.items;
       if (!items) return;
 
+      // The LaTeX/Markdown box handles its own text; Word also puts a picture on the clipboard
+      const plain = e.clipboardData?.getData('text/plain') || '';
+      if (plain.trim() && e.target === textAreaRef.current) return;
+
       let imageFile: File | null = null;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
@@ -90,7 +141,16 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
           if (imageFile) break;
         }
       }
-      if (!imageFile) return;
+      if (!imageFile) {
+        // Text pasted on the import frame itself (not in a field) is processed right away
+        if (plain.trim() && document.activeElement === dropzoneRef.current) {
+          e.preventDefault();
+          setPastedText(plain);
+          setTextOpen(true);
+          importText(plain);
+        }
+        return;
+      }
 
       // Do not hijack paste when teacher is explicitly editing inside a textarea/input
       // (so Ctrl+V inside Statement/Explanation still inserts inline R2 diagrams),
@@ -115,7 +175,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
 
     window.addEventListener('paste', handleWindowPaste);
     return () => window.removeEventListener('paste', handleWindowPaste);
-  }, [disabled, importing, processFile]);
+  }, [disabled, importText, importing, processFile]);
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -162,7 +222,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
                 Nhập đề bài tự động (AI Auto-Import)
               </h2>
               <span className="rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
-                .docx · .pdf · .png · .jpg · .webp (≤ 10MB)
+                .docx · .pdf · .png · .jpg · .webp · .md · .tex · .txt (≤ 10MB)
               </span>
             </div>
             {importing ? (
@@ -176,7 +236,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
                 <kbd className="rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-700 dark:text-zinc-300">
                   Ctrl + V
                 </kbd>{' '}
-                để dán trực tiếp ảnh chụp đề bài (xử lý hoàn toàn trên RAM, không tốn dung lượng lưu trữ).
+                để dán ảnh chụp đề bài. Đề có sẵn dạng LaTeX / Markdown thì bấm “Dán LaTeX / Markdown”: web tự xử lý ngay, không cần AI.
               </p>
             )}
           </div>
@@ -199,6 +259,18 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
               </>
             )}
           </button>
+          <button
+            type="button"
+            disabled={importing || disabled}
+            aria-expanded={textOpen}
+            onClick={() => {
+              setTextOpen((v) => !v);
+              if (!textOpen) requestAnimationFrame(() => textAreaRef.current?.focus());
+            }}
+            className="noka-btn-secondary text-xs disabled:opacity-50"
+          >
+            <FileCode2 className="h-3.5 w-3.5" /> Dán LaTeX / Markdown
+          </button>
           <span
             title="Click vào vùng khung hoặc ngoài ô văn bản rồi nhấn Ctrl+V để dán ảnh chụp màn hình đề bài"
             className="hidden md:inline-flex items-center gap-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900/70 px-2 py-1.5 text-[11px] text-zinc-500"
@@ -209,7 +281,7 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
           <input
             ref={fileInputRef}
             type="file"
-            accept=".docx,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
+            accept=".md,.markdown,.tex,.txt,.docx,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -220,9 +292,61 @@ export const ProblemAutoImportBox: React.FC<Props> = ({ onImported, disabled = f
         </div>
       </div>
 
+      {textOpen && (
+        <div className="mt-3 space-y-2">
+          <textarea
+            ref={textAreaRef}
+            rows={8}
+            value={pastedText}
+            disabled={importing || disabled}
+            onChange={(e) => setPastedText(e.target.value)}
+            onPaste={(e) => {
+              const plain = e.clipboardData.getData('text/plain');
+              if (!plain.trim()) return;
+              // Pasting over an empty (or fully selected) box fills the form immediately
+              const el = e.currentTarget;
+              const replacesAll = !el.value.trim() || (el.selectionStart === 0 && el.selectionEnd === el.value.length);
+              if (!replacesAll) return;
+              e.preventDefault();
+              setPastedText(plain);
+              importText(plain);
+            }}
+            aria-label="Nội dung đề bài LaTeX hoặc Markdown"
+            placeholder={'Dán đề bài LaTeX / Markdown vào đây, form bên dưới sẽ được điền ngay.\n\n# Tên bài\nMô tả với $N \\le 10^5$...\n## Input\n## Output\n## Ràng buộc\n## Ví dụ'}
+            className="noka-input font-mono text-xs leading-relaxed"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-zinc-500">
+              Nhận diện các mục Input / Dữ liệu vào, Output / Kết quả, Ràng buộc, Ví dụ, Giải thích. Nếu sửa nội dung, bấm Xử lý lại.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!pastedText}
+                onClick={() => {
+                  setPastedText('');
+                  textAreaRef.current?.focus();
+                }}
+                className="noka-btn-secondary text-xs disabled:opacity-50"
+              >
+                Xóa
+              </button>
+              <button
+                type="button"
+                disabled={importing || disabled || !pastedText.trim()}
+                onClick={() => importText(pastedText)}
+                className="noka-btn-primary text-xs disabled:opacity-50"
+              >
+                Xử lý lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {dragging && (
         <div className="mt-3 flex items-center justify-center gap-2 rounded border border-[#2A5C99]/30 dark:border-[#89B4E8]/30 bg-white/70 dark:bg-zinc-900/60 py-2 text-xs font-medium text-[#2A5C99] dark:text-[#89B4E8]">
-          <FileText className="h-4 w-4" /> Thả file .docx, .pdf hoặc ảnh đề bài vào đây để AI tự động điền form
+          <FileText className="h-4 w-4" /> Thả file đề bài (.docx, .pdf, ảnh, .md, .tex, .txt) vào đây để tự động điền form
         </div>
       )}
     </div>

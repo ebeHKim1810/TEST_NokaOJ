@@ -2,6 +2,7 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
+import remarkBreaks from 'remark-breaks';
 import rehypeKatex from 'rehype-katex';
 
 interface Props {
@@ -23,7 +24,8 @@ export const MarkdownLatex: React.FC<Props> = ({ content }) => {
       }}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkMath, remarkGfm]}
+        // remarkBreaks: a single Enter in the editor is a line break in the statement
+        remarkPlugins={[remarkMath, remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeKatex]}
         components={{
           img: ({ src, alt }) => (
