@@ -48,9 +48,15 @@ export const SubmissionResultView: React.FC<{ sub: any }> = ({ sub }) => (
       <div className="border-b border-zinc-800 bg-zinc-900/90 px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
         SOURCE CODE // {sub.language}
       </div>
-      <pre className="p-4 text-xs font-mono overflow-x-auto bg-[#09090B] text-stone-100 leading-relaxed">
-        <code>{sub.source_code}</code>
-      </pre>
+      {sub.code_deleted ? (
+        <p className="p-4 text-xs text-zinc-400 bg-[#09090B]">
+          Code của bài nộp này đã bị xóa. Điểm và kết quả chấm vẫn được giữ nguyên.
+        </p>
+      ) : (
+        <pre className="p-4 text-xs font-mono overflow-x-auto bg-[#09090B] text-stone-100 leading-relaxed">
+          <code>{sub.source_code}</code>
+        </pre>
+      )}
     </div>
   </>
 );

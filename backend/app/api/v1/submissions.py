@@ -435,7 +435,8 @@ def get_submission_detail(
                 )
 
     sub["memory_used_mb"] = round(int(sub.get("memory_kb") or 0) / 1024.0, 2)
-    sub["source_code"] = storage.get_text(sub["source_storage_key"])
+    sub["code_deleted"] = not (sub.get("source_storage_key") or "").strip()
+    sub["source_code"] = "" if sub["code_deleted"] else storage.get_text(sub["source_storage_key"])
 
     raw_results = db.fetchall(
         """
@@ -480,9 +481,11 @@ def rejudge_submission(
     db: Database = Depends(get_db),
     storage: BaseStorage = Depends(get_storage),
 ):
-    sub = db.fetchone("SELECT id FROM submissions WHERE id = %s", (submission_id,))
+    sub = db.fetchone("SELECT id, source_storage_key FROM submissions WHERE id = %s", (submission_id,))
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found.")
+    if not (sub.get("source_storage_key") or "").strip():
+        raise HTTPException(status_code=409, detail="Code của bài nộp này đã bị xóa nên không thể chấm lại.")
     db.execute("UPDATE submissions SET status = 'PENDING', verdict = 'PENDING' WHERE id = %s", (submission_id,))
     enqueue_submission_job(submission_id, db, storage)
     return db.fetchone("SELECT * FROM submissions WHERE id = %s", (submission_id,))

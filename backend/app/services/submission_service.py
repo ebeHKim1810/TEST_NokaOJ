@@ -48,6 +48,41 @@ def hard_delete_submission_rows(
     return len(ids)
 
 
+def delete_submission_sources(
+    db: Database,
+    storage: BaseStorage,
+    rows: List[Dict[str, Any]],
+) -> int:
+    """
+    Deletes only the source code of judged submissions. Rows, scores, verdicts and per-testcase
+    results stay, so scoreboards do not change. An empty `source_storage_key` marks deleted code.
+    Compiler output is cleared too because it quotes lines of the code.
+    """
+    targets = [r for r in rows if (r.get("source_storage_key") or "").strip() not in ("", "pending")]
+    if not targets:
+        return 0
+
+    def _delete_file(r: Dict[str, Any]) -> int:
+        try:
+            storage.delete(r["source_storage_key"])
+            return int(r["id"])
+        except Exception as exc:
+            # Keep the key so the deletion can be tried again
+            logger.warning("Failed deleting source of sub #%s: %s", r["id"], exc)
+            return 0
+
+    with ThreadPoolExecutor(max_workers=min(8, len(targets))) as pool:
+        ids = [sid for sid in pool.map(_delete_file, targets) if sid]
+    if ids:
+        ph = ", ".join(["%s"] * len(ids))
+        db.execute(
+            f"UPDATE submissions SET source_storage_key = '', source_size_bytes = 0, compile_output = '' "
+            f"WHERE id IN ({ph})",
+            tuple(ids),
+        )
+    return len(ids)
+
+
 def _apply_submission_retention_policy(
     db: Database,
     storage: BaseStorage,
@@ -167,6 +202,11 @@ def process_submission_job(
 ) -> None:
     sub = db.fetchone("SELECT * FROM submissions WHERE id = %s", (submission_id,))
     if not sub:
+        return
+
+    if not (sub.get("source_storage_key") or "").strip():
+        # Code was deleted: judging an empty file would wipe the score
+        db.execute("UPDATE submissions SET status = 'COMPLETED' WHERE id = %s", (submission_id,))
         return
 
     db.execute(

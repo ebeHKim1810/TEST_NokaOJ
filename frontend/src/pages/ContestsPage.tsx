@@ -885,21 +885,20 @@ export const ContestDetailPage: React.FC = () => {
   };
 
   const clearCode = `XOA-CODE-${contest?.id ?? ''}`;
-  const canClearSubmissions = Boolean(
+  const canClearCode = Boolean(
     user &&
       contest &&
       (user.roles?.includes('admin') || (isStaff && Number(contest.created_by) === Number(user.id)))
   );
 
-  const handleClearSubmissions = async () => {
+  const handleClearCode = async () => {
     if (!id) return;
     setClearing(true);
     try {
-      const res = await api.deleteContestSubmissions(id, clearCode);
+      const res = await api.deleteContestSourceCode(id, clearCode);
       clearApiCache('/submissions');
-      toast(`Đã xóa vĩnh viễn ${res.deleted_count} bài nộp của kỳ thi.`, 'success');
+      toast(`Đã xóa code của ${res.deleted_count} bài nộp. Điểm được giữ nguyên.`, 'success');
       setConfirmClear(false);
-      loadScoreboard(true);
     } catch (e: any) {
       toast(e.message, 'error');
     } finally {
@@ -1041,9 +1040,9 @@ export const ContestDetailPage: React.FC = () => {
                   </>
                 )}
               </button>
-              {canClearSubmissions && (
+              {canClearCode && (
                 <button type="button" onClick={() => setConfirmClear(true)} className="noka-btn-danger py-1.5 px-3 text-xs">
-                  <Eraser className="h-3.5 w-3.5" /> Xóa lịch sử code
+                  <Eraser className="h-3.5 w-3.5" /> Xóa code
                 </button>
               )}
               <button type="button" onClick={() => setConfirmDelete(true)} className="noka-btn-danger py-1.5 px-3 text-xs">
@@ -1561,16 +1560,16 @@ export const ContestDetailPage: React.FC = () => {
 
       <TypedConfirmDialog
         open={confirmClear}
-        title="Xóa lịch sử code của kỳ thi"
+        title="Xóa code của thí sinh trong kỳ thi"
         subtitle={contest.title}
         expectedText={clearCode}
         warning={
           <>
-            Toàn bộ code và kết quả chấm của mọi thí sinh trong kỳ thi này sẽ bị xóa khỏi cơ sở dữ liệu và kho lưu trữ. <strong>Bảng xếp hạng sẽ về 0</strong> và không thể khôi phục, nên hãy xuất báo cáo điểm ở mục Giám sát & Thống kê trước nếu cần giữ. Đề bài, danh sách thí sinh và nhật ký giám sát vẫn được giữ.
+            Code của mọi thí sinh trong kỳ thi này sẽ bị xóa và <strong>không thể khôi phục</strong>; khi bấm vào ô điểm sẽ không xem được code nữa và không thể chấm lại. <strong>Điểm, bảng xếp hạng và kết quả từng test được giữ nguyên.</strong>
           </>
         }
         deleting={clearing}
-        onConfirm={handleClearSubmissions}
+        onConfirm={handleClearCode}
         onCancel={() => setConfirmClear(false)}
       />
 

@@ -148,9 +148,11 @@ export const ContestSubmissionModal: React.FC<Props> = ({ contestId, target, onC
           <div className="flex shrink-0 items-center gap-1.5">
             {sub && (
               <>
-                <button type="button" onClick={copyCode} className="noka-btn-secondary text-xs">
-                  <Copy className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Chép code</span>
-                </button>
+                {!sub.code_deleted && (
+                  <button type="button" onClick={copyCode} className="noka-btn-secondary text-xs">
+                    <Copy className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Chép code</span>
+                  </button>
+                )}
                 <Link to={`/submissions/${sub.id}`} title="Mở trang bài nộp" className="noka-btn-secondary text-xs">
                   <ExternalLink className="h-3.5 w-3.5" /> #{sub.id}
                 </Link>

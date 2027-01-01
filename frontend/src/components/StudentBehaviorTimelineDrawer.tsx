@@ -217,7 +217,7 @@ export const StudentBehaviorTimelineDrawer: React.FC<StudentBehaviorTimelineDraw
       const detail = await api.getSubmission(subId);
       setSubCodeCache((prev) => ({
         ...prev,
-        [subId]: { source_code: detail?.source_code || '// (Không có mã nguồn)', loading: false },
+        [subId]: { source_code: detail?.source_code || (detail?.code_deleted ? '// Code đã bị xóa' : '// (Không có mã nguồn)'), loading: false },
       }));
     } catch (err: any) {
       setSubCodeCache((prev) => ({

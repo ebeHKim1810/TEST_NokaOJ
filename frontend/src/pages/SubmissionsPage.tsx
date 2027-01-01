@@ -529,7 +529,7 @@ export const SubmissionDetailPage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {isStaff && !sub.discarded_by_retention && (
+          {isStaff && !sub.discarded_by_retention && !sub.code_deleted && (
             <button onClick={handleRejudge} className="noka-btn-secondary text-xs">
               <RefreshCw className="h-3.5 w-3.5" /> Chấm lại (Rejudge)
             </button>

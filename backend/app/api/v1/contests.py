@@ -8,11 +8,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, sta
 from fastapi.responses import Response, StreamingResponse
 
 from backend.app.core.audit import record_audit_log
-from backend.app.core.cache import (
-    app_cache,
-    invalidate_contest_caches,
-    invalidate_submission_caches,
-)
+from backend.app.core.cache import app_cache, invalidate_contest_caches
 from backend.app.core.contest_access import (
     can_access_contest,
     contest_has_password,
@@ -22,7 +18,7 @@ from backend.app.core.contest_access import (
     is_user_allowed,
     load_contest_with_facts,
 )
-from backend.app.core.contest_events import contest_event_hub, notify_contest_standings_updated
+from backend.app.core.contest_events import contest_event_hub
 from backend.app.core.database import Database, get_db
 from backend.app.core.proctoring import (
     EVENT_TO_CONFIG_KEY,
@@ -60,7 +56,7 @@ from backend.app.services.proctoring_report import (
     export_contest_report_pdf,
     export_contest_report_xlsx,
 )
-from backend.app.services.submission_service import hard_delete_submission_rows
+from backend.app.services.submission_service import delete_submission_sources
 
 router = APIRouter(prefix="/contests", tags=["Contests"])
 
@@ -1215,8 +1211,8 @@ def delete_contest_proctoring_logs(
     }
 
 
-@router.delete("/{contest_id}/submissions")
-def delete_contest_submissions(
+@router.delete("/{contest_id}/source-code")
+def delete_contest_source_code(
     contest_id: int,
     request: Request,
     confirm_text: str = Body(default="", embed=True),
@@ -1225,8 +1221,8 @@ def delete_contest_submissions(
     storage: BaseStorage = Depends(get_storage),
 ):
     """
-    Permanently deletes every submission made in this contest: source files in storage, rows and
-    per-testcase results in PostgreSQL. Admin or contest creator only; needs `XOA-CODE-{contest_id}`.
+    Permanently deletes only the source code submitted in this contest. Scores, verdicts and the
+    scoreboard are kept. Admin or contest creator only; needs `XOA-CODE-{contest_id}`.
     """
     c = _get_contest_or_404(db, contest_id)
     if not _can_delete_contest_data(c, current_user):
@@ -1245,7 +1241,7 @@ def delete_contest_submissions(
         "SELECT id, status, created_at, source_storage_key FROM submissions WHERE contest_id = %s",
         (contest_id,),
     )
-    # The judge is still writing results for these. Older unfinished rows are leftovers.
+    # These still need their code to be judged. Older unfinished rows are leftovers.
     recent = datetime.now(timezone.utc) - timedelta(minutes=10)
     judging = sum(1 for r in rows if r["status"] != "COMPLETED" and _parse_dt(r["created_at"]) > recent)
     if judging:
@@ -1254,18 +1250,19 @@ def delete_contest_submissions(
             detail=f"Còn {judging} bài đang chờ chấm. Vui lòng đợi chấm xong rồi xóa lại.",
         )
 
-    deleted_count = hard_delete_submission_rows(db, storage, rows)
+    deleted_count = delete_submission_sources(
+        db, storage, [r for r in rows if r["status"] == "COMPLETED"]
+    )
     record_audit_log(
         db,
         current_user["id"],
-        "contest.submissions.delete",
+        "contest.source_code.delete",
         "contest",
         str(contest_id),
         get_client_ip(request),
         {"deleted_count": deleted_count},
     )
-    invalidate_submission_caches()
-    notify_contest_standings_updated(contest_id)
+    app_cache.invalidate_prefix("admin_storage_stats:")
     return {"deleted_count": deleted_count}
 
 
