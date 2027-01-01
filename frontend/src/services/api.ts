@@ -418,6 +418,11 @@ export const api = {
   getContest: (id: number | string) => request<any>(`/contests/${id}`, { cacheTtlMs: CONTEST_CACHE_TTL_MS }),
   updateContest: (id: number | string, payload: Record<string, any>) =>
     request<any>(`/contests/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteContestSubmissions: (id: number | string, confirm_text: string) =>
+    request<{ deleted_count: number }>(`/contests/${id}/submissions`, {
+      method: 'DELETE',
+      body: JSON.stringify({ confirm_text }),
+    }),
   deleteContest: (id: number | string) =>
     request<any>(`/contests/${id}`, { method: 'DELETE' }),
   registerContest: (id: number | string) =>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   Copy,
+  Eraser,
   Eye,
   EyeOff,
   KeyRound,
@@ -21,6 +22,7 @@ import { api, clearApiCache, contestPrefetchHandlers, peekListedContest } from '
 import { useApp } from '../stores/AppContext';
 import { ContestItem, ProctoringConfig } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { TypedConfirmDialog } from '../components/TypedConfirmDialog';
 import { PasswordInput } from '../components/PasswordInput';
 import { ContestProblemPicker, PickedProblem } from '../components/ContestProblemPicker';
 import { ContestAccessPanel } from '../components/ContestAccessPanel';
@@ -590,6 +592,8 @@ export const ContestDetailPage: React.FC = () => {
   const [sseConnected, setSseConnected] = useState(false);
   const sseRefreshTimerRef = useRef<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [viewing, setViewing] = useState<ContestSubmissionTarget | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -880,6 +884,29 @@ export const ContestDetailPage: React.FC = () => {
     }
   };
 
+  const clearCode = `XOA-CODE-${contest?.id ?? ''}`;
+  const canClearSubmissions = Boolean(
+    user &&
+      contest &&
+      (user.roles?.includes('admin') || (isStaff && Number(contest.created_by) === Number(user.id)))
+  );
+
+  const handleClearSubmissions = async () => {
+    if (!id) return;
+    setClearing(true);
+    try {
+      const res = await api.deleteContestSubmissions(id, clearCode);
+      clearApiCache('/submissions');
+      toast(`Đã xóa vĩnh viễn ${res.deleted_count} bài nộp của kỳ thi.`, 'success');
+      setConfirmClear(false);
+      loadScoreboard(true);
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setClearing(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!id) return;
     try {
@@ -1014,6 +1041,11 @@ export const ContestDetailPage: React.FC = () => {
                   </>
                 )}
               </button>
+              {canClearSubmissions && (
+                <button type="button" onClick={() => setConfirmClear(true)} className="noka-btn-danger py-1.5 px-3 text-xs">
+                  <Eraser className="h-3.5 w-3.5" /> Xóa lịch sử code
+                </button>
+              )}
               <button type="button" onClick={() => setConfirmDelete(true)} className="noka-btn-danger py-1.5 px-3 text-xs">
                 <Trash2 className="h-3.5 w-3.5" /> Xóa
               </button>
@@ -1526,6 +1558,21 @@ export const ContestDetailPage: React.FC = () => {
       {viewing && (
         <ContestSubmissionModal contestId={contest.id} target={viewing} onClose={() => setViewing(null)} />
       )}
+
+      <TypedConfirmDialog
+        open={confirmClear}
+        title="Xóa lịch sử code của kỳ thi"
+        subtitle={contest.title}
+        expectedText={clearCode}
+        warning={
+          <>
+            Toàn bộ code và kết quả chấm của mọi thí sinh trong kỳ thi này sẽ bị xóa khỏi cơ sở dữ liệu và kho lưu trữ. <strong>Bảng xếp hạng sẽ về 0</strong> và không thể khôi phục, nên hãy xuất báo cáo điểm ở mục Giám sát & Thống kê trước nếu cần giữ. Đề bài, danh sách thí sinh và nhật ký giám sát vẫn được giữ.
+          </>
+        }
+        deleting={clearing}
+        onConfirm={handleClearSubmissions}
+        onCancel={() => setConfirmClear(false)}
+      />
 
       <ConfirmDialog
         open={confirmDelete}

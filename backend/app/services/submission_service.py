@@ -1,5 +1,6 @@
 """Submission judging orchestration service & smart retention cleanup (Neon PostgreSQL + Cloudflare R2)."""
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -28,10 +29,8 @@ def hard_delete_submission_rows(
     if not rows:
         return 0
 
-    ids: List[int] = []
-    for r in rows:
+    def _delete_source(r: Dict[str, Any]) -> None:
         sid = int(r["id"])
-        ids.append(sid)
         key = (r.get("source_storage_key") or "").strip()
         if key and key != "pending":
             try:
@@ -39,6 +38,11 @@ def hard_delete_submission_rows(
             except Exception as exc:
                 logger.warning("Failed deleting R2/storage key '%s' for sub #%s: %s", key, sid, exc)
 
+    # Each delete is a network round trip, so a whole contest must not run one by one
+    with ThreadPoolExecutor(max_workers=min(8, len(rows))) as pool:
+        list(pool.map(_delete_source, rows))
+
+    ids = [int(r["id"]) for r in rows]
     ph = ", ".join(["%s"] * len(ids))
     db.execute(f"DELETE FROM submissions WHERE id IN ({ph})", tuple(ids))
     return len(ids)

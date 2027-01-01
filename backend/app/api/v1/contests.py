@@ -8,7 +8,11 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, sta
 from fastapi.responses import Response, StreamingResponse
 
 from backend.app.core.audit import record_audit_log
-from backend.app.core.cache import app_cache, invalidate_contest_caches
+from backend.app.core.cache import (
+    app_cache,
+    invalidate_contest_caches,
+    invalidate_submission_caches,
+)
 from backend.app.core.contest_access import (
     can_access_contest,
     contest_has_password,
@@ -18,7 +22,7 @@ from backend.app.core.contest_access import (
     is_user_allowed,
     load_contest_with_facts,
 )
-from backend.app.core.contest_events import contest_event_hub
+from backend.app.core.contest_events import contest_event_hub, notify_contest_standings_updated
 from backend.app.core.database import Database, get_db
 from backend.app.core.proctoring import (
     EVENT_TO_CONFIG_KEY,
@@ -39,6 +43,7 @@ from backend.app.core.security import (
     require_roles,
     verify_password,
 )
+from backend.app.core.storage import BaseStorage, get_storage
 from backend.app.schemas.schemas import (
     ContestAddClassroomRequest,
     ContestAddUsersRequest,
@@ -55,6 +60,7 @@ from backend.app.services.proctoring_report import (
     export_contest_report_pdf,
     export_contest_report_xlsx,
 )
+from backend.app.services.submission_service import hard_delete_submission_rows
 
 router = APIRouter(prefix="/contests", tags=["Contests"])
 
@@ -1095,7 +1101,7 @@ def ingest_proctoring_events(
     }
 
 
-def _can_delete_proctoring_logs(contest: Dict[str, Any], user: dict) -> bool:
+def _can_delete_contest_data(contest: Dict[str, Any], user: dict) -> bool:
     roles = user.get("roles") or []
     if "admin" in roles:
         return True
@@ -1114,7 +1120,7 @@ def get_contest_proctoring_summary(
     c["status"] = _contest_status(c)
     scoreboard = _compute_scoreboard_data(db, c, apply_freeze=False)
     data = build_proctoring_summary_data(db, c, scoreboard)
-    data["can_delete_logs"] = _can_delete_proctoring_logs(c, current_user)
+    data["can_delete_logs"] = _can_delete_contest_data(c, current_user)
     data["delete_confirm_code"] = f"XOA-GIAM-SAT-{contest_id}"
     return data
 
@@ -1152,7 +1158,7 @@ def delete_contest_proctoring_logs(
     OR exact confirmation string `XOA-GIAM-SAT-{contest_id}`.
     """
     c = _get_contest_or_404(db, contest_id)
-    if not _can_delete_proctoring_logs(c, current_user):
+    if not _can_delete_contest_data(c, current_user):
         raise HTTPException(
             status_code=403,
             detail="Chỉ Admin hoặc giáo viên tạo kỳ thi này mới có quyền xóa dữ liệu giám sát.",
@@ -1207,6 +1213,60 @@ def delete_contest_proctoring_logs(
         "contest_id": contest_id,
         "deleted_count": int(deleted_count),
     }
+
+
+@router.delete("/{contest_id}/submissions")
+def delete_contest_submissions(
+    contest_id: int,
+    request: Request,
+    confirm_text: str = Body(default="", embed=True),
+    current_user: dict = Depends(require_roles("admin", "teacher")),
+    db: Database = Depends(get_db),
+    storage: BaseStorage = Depends(get_storage),
+):
+    """
+    Permanently deletes every submission made in this contest: source files in storage, rows and
+    per-testcase results in PostgreSQL. Admin or contest creator only; needs `XOA-CODE-{contest_id}`.
+    """
+    c = _get_contest_or_404(db, contest_id)
+    if not _can_delete_contest_data(c, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Chỉ Admin hoặc giáo viên tạo kỳ thi này mới có quyền xóa lịch sử code.",
+        )
+    expected_code = f"XOA-CODE-{contest_id}"
+    if confirm_text.strip() != expected_code:
+        raise HTTPException(
+            status_code=400,
+            detail=f'Chuỗi xác nhận không khớp. Vui lòng nhập chính xác "{expected_code}".',
+        )
+
+    rows = db.fetchall(
+        "SELECT id, status, created_at, source_storage_key FROM submissions WHERE contest_id = %s",
+        (contest_id,),
+    )
+    # The judge is still writing results for these. Older unfinished rows are leftovers.
+    recent = datetime.now(timezone.utc) - timedelta(minutes=10)
+    judging = sum(1 for r in rows if r["status"] != "COMPLETED" and _parse_dt(r["created_at"]) > recent)
+    if judging:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Còn {judging} bài đang chờ chấm. Vui lòng đợi chấm xong rồi xóa lại.",
+        )
+
+    deleted_count = hard_delete_submission_rows(db, storage, rows)
+    record_audit_log(
+        db,
+        current_user["id"],
+        "contest.submissions.delete",
+        "contest",
+        str(contest_id),
+        get_client_ip(request),
+        {"deleted_count": deleted_count},
+    )
+    invalidate_submission_caches()
+    notify_contest_standings_updated(contest_id)
+    return {"deleted_count": deleted_count}
 
 
 @router.get("/{contest_id}/proctoring/export")

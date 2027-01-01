@@ -123,7 +123,7 @@ export const ContestSubmissionModal: React.FC<Props> = ({ contestId, target, onC
         aria-labelledby="contest-submission-title"
         className="animate-scale-in flex max-h-full w-full max-w-4xl flex-col rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#111114] shadow-2xl"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 p-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 p-4">
           <div className="min-w-0 space-y-1">
             <h2 id="contest-submission-title" className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               {target.displayName} · Bài {target.problemLabel}: {target.problemTitle}
@@ -169,7 +169,7 @@ export const ContestSubmissionModal: React.FC<Props> = ({ contestId, target, onC
         </div>
 
         {attempts.length > 1 && (
-          <div className="flex gap-1.5 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800 px-4 py-2.5">
+          <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800 px-4 py-2.5">
             {[...attempts].reverse().map((a, idx) => (
               <button
                 key={a.id}
