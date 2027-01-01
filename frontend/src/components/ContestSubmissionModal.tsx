@@ -24,6 +24,16 @@ interface Props {
   onClose: () => void;
 }
 
+/** First AC, otherwise the newest highest score. `items` are newest first. */
+function pickScoring(items: SubmissionSummary[]): SubmissionSummary | undefined {
+  const accepted = items.filter((s) => s.verdict === 'AC');
+  if (accepted.length) return accepted[accepted.length - 1];
+  return items.reduce<SubmissionSummary | undefined>(
+    (best, s) => (!best || s.score > best.score ? s : best),
+    undefined
+  );
+}
+
 /** Opened from a scoreboard cell: one student's code and results for one contest problem. */
 export const ContestSubmissionModal: React.FC<Props> = ({ contestId, target, onClose }) => {
   const { toast } = useApp();
@@ -60,9 +70,12 @@ export const ContestSubmissionModal: React.FC<Props> = ({ contestId, target, onC
       })
       .then((res) => {
         if (cancelled) return;
-        const items: SubmissionSummary[] = res.items || [];
+        // A backend older than this page ignores user_id: never show someone else's code here
+        const items: SubmissionSummary[] = (res.items || []).filter(
+          (s: SubmissionSummary) => Number(s.user_id) === target.userId
+        );
         setAttempts(items);
-        setSelectedId((cur) => cur ?? items[0]?.id ?? null);
+        setSelectedId((cur) => cur ?? pickScoring(items)?.id ?? null);
         if (!items.length && target.submissionId === null) setError('Chưa có bài nộp nào để hiển thị.');
       })
       .catch((err) => {
