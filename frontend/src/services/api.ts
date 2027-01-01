@@ -269,7 +269,7 @@ export const api = {
       body: fd,
     });
   },
-  autoImportProblem: (file: File) => {
+  autoImportProblem: (file: File, signal?: AbortSignal) => {
     const fd = new FormData();
     fd.append('file', file);
     return request<{
@@ -287,6 +287,7 @@ export const api = {
     }>('/problems/auto-import', {
       method: 'POST',
       body: fd,
+      signal,
     });
   },
 

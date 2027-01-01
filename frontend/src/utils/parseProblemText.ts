@@ -4,6 +4,7 @@ import { AutoImportProblemResult, ProblemSample } from '../types';
  * Splits a pasted LaTeX / Markdown / plain-text statement into the problem form fields,
  * entirely in the browser (no AI, no network). Text that matches no known heading stays in
  * the description, so nothing the teacher pasted is silently dropped.
+ * Used when the AI import is unavailable, slow, or the text is too long for it.
  *
  * A limit of 0 means "not found in the text": the form then keeps its current value.
  */
@@ -325,6 +326,8 @@ interface Label {
 function labelKind(text: string): LabelKind | null {
   const clean = text
     .replace(/[*_`]/g, '')
+    // Bullets and emoji in front of the words ("📥 Input")
+    .replace(/^[^\p{L}\p{N}\uE000|]+/u, '')
     .replace(/^\s*(?:\d+|[ivx]+)[.)]\s+/i, '')
     .replace(/\s*\([^()]*\)\s*$/, '')
     .replace(/[:\s]+$/, '')
@@ -337,7 +340,9 @@ function labelKind(text: string): LabelKind | null {
 
 function matchLabel(line: string): Label | null {
   const heading = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-  const text = (heading ? heading[1] : line).trim();
+  const text = (heading ? heading[1] : line)
+    .trim()
+    .replace(/^(?:[-+•*]\s+|[\p{Extended_Pictographic}\uFE0F\u200D]+\s*)+/u, '');
   if (!text || text.startsWith('|')) return null;
 
   const whole = labelKind(text);
@@ -354,6 +359,14 @@ function matchLabel(line: string): Label | null {
     if (kind) return { kind, rest: colon[2].replace(/^(?:\*\*|__)\s*/, ''), strong: Boolean(heading) };
   }
   return null;
+}
+
+/** "Test 2" / "Trường hợp 2": starts an example, but only once inside the samples area. */
+const SAMPLE_ITEM_RE = /^(?:(?:bộ )?test(?: ?case)?|trường hợp|case|mẫu)\s*(?:#|số)?\s*\d+$/iu;
+const RULE_RE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
+function isSampleItem(line: string): boolean {
+  return SAMPLE_ITEM_RE.test(line.replace(/[*_`#:]/g, ' ').replace(/^[^\p{L}]+/u, '').replace(/\s+/g, ' ').trim());
 }
 
 /** Bare words such as "Dữ liệu" or "Ví dụ: ..." also start ordinary sentences. */
@@ -418,7 +431,12 @@ class SampleCollector {
         output: this.raw(this.cur.output),
         explanation: this.vault.restore(this.cur.explanation.join('\n')).trim(),
       };
-      if (sample.input || sample.output || sample.explanation) this.samples.push(sample);
+      const last = this.samples[this.samples.length - 1];
+      if (sample.input || sample.output) this.samples.push(sample);
+      // A separate "Explanation" section belongs to the example before it
+      else if (sample.explanation && last) {
+        last.explanation = [last.explanation, sample.explanation].filter(Boolean).join('\n\n');
+      } else if (sample.explanation) this.loose.push(sample.explanation);
     }
     this.cur = null;
     this.part = null;
@@ -426,6 +444,12 @@ class SampleCollector {
   }
 
   start(part: 'input' | 'output' | 'explanation', rest = '') {
+    // "Giải thích: ... Input: có hai số ..." is still a sentence of the explanation
+    const quotedInput = part === 'output' && this.cur?.explanation.some((l) => l.startsWith('**Input:** '));
+    if (this.part === 'explanation' && part !== 'explanation' && rest && (quotedInput || /\p{L}+\s+\p{L}+\s+\p{L}+|\p{L}+\s+\d+\s+\p{L}+/u.test(rest))) {
+      this.cur!.explanation.push(`**${part === 'input' ? 'Input' : 'Output'}:** ${rest}`);
+      return;
+    }
     const filled = (lines: string[]) => lines.some((l) => l.trim());
     if (part === 'input' && this.cur && (filled(this.cur.input) || filled(this.cur.output))) this.flush();
     if (part === 'output' && this.cur && filled(this.cur.output)) this.flush();
@@ -436,6 +460,8 @@ class SampleCollector {
   }
 
   line(line: string) {
+    // Horizontal rules only separate examples, unless they are unfenced sample data
+    if (RULE_RE.test(line) && (!this.part || this.part === 'explanation' || this.fencedOutput)) return;
     const token = TOKEN_LINE_RE.exec(line);
     const isFence = Boolean(token && this.vault.chunks[Number(token[1])].kind === 'fence');
 
@@ -548,6 +574,11 @@ export function parseProblemText(source: string): AutoImportProblemResult {
       continue;
     }
 
+    if (current === 'samples' && isSampleItem(line)) {
+      collector.flush();
+      continue;
+    }
+
     const label = matchLabel(line);
     if (label && isSectionStart(label, line, current === 'samples')) {
       const { kind, rest } = label;
@@ -604,7 +635,10 @@ export function parseProblemText(source: string): AutoImportProblemResult {
   const finish = (parts: string[]) =>
     vault
       .restore(parts.join('\n').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n'))
-      .replace(/^\n+|\s+$/g, '');
+      .replace(/^\n+|\s+$/g, '')
+      .replace(/^(?:-{3,}\s*\n\s*)+|(?:\n\s*-{3,})+$/g, '')
+      .replace(/^-{3,}$/, '')
+      .trimEnd();
 
   const samples = collector.samples;
   let explanation = finish([...collector.loose, '', ...fields.explanation]);

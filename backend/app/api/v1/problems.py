@@ -289,7 +289,7 @@ async def auto_import_problem(
 ):
     """
     Zero-disk, zero-storage AI auto-import endpoint for Admin/Teachers.
-    Reads .docx, .pdf, or image (.png/.jpg/.jpeg/.webp) strictly in RAM (max 10MB),
+    Reads .docx, .pdf, image (.png/.jpg/.jpeg/.webp) or text (.md/.tex/.txt) strictly in RAM (max 10MB),
     extracts structured Markdown + LaTeX JSON via Gemini API (or OpenAI fallback),
     and immediately releases memory without saving anything to disk or Cloudflare R2.
     """

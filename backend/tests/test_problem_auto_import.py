@@ -384,6 +384,77 @@ class TestProblemAutoImport(unittest.TestCase):
         # Real line breaks present: a typed backslash-n is genuine data
         self.assertEqual(samples[1]["input"], "1\nprintf(\"\\n\")")
 
+    def _post_text(self, data: bytes, fake_post, name: str = "de-bai.md"):
+        with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=fake_post)):
+            return self.client.post(
+                "/api/v1/problems/auto-import",
+                headers=self._headers(self.admin_token),
+                files={"file": (name, data, "text/markdown")},
+            )
+
+    def test_markdown_text_is_sent_to_ai_as_text(self) -> None:
+        sent = []
+
+        async def fake_post(url, headers=None, json=None):
+            sent.append(json["contents"][0]["parts"])
+            return self._gemini_ok()
+
+        r = self._post_text("# Tổng\n### Test 1\n1 2".encode("utf-8"), fake_post)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(sent[0]), 1)
+        self.assertTrue(sent[0][0]["text"].endswith("# Tổng\n### Test 1\n1 2"))
+
+    def test_text_import_hedges_slow_and_failing_models(self) -> None:
+        import asyncio
+
+        calls = []
+
+        async def slow_first(url, headers=None, json=None):
+            calls.append(url)
+            if len(calls) == 1:
+                await asyncio.sleep(30)
+            return self._gemini_ok()
+
+        async def busy_first(url, headers=None, json=None):
+            calls.append(url)
+            return MagicMock(status_code=503) if len(calls) == 1 else self._gemini_ok()
+
+        with patch("backend.app.services.problem_auto_import.TEXT_HEDGE_DELAY_S", 0.05):
+            for fake in (slow_first, busy_first):
+                calls.clear()
+                r = self._post_text(b"# A", fake)
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertEqual(len(calls), 2)
+                self.assertNotEqual(calls[0], calls[1])
+
+    def test_text_import_gives_up_after_its_budget(self) -> None:
+        import asyncio
+
+        async def stuck(url, headers=None, json=None):
+            await asyncio.sleep(30)
+
+        with patch("backend.app.services.problem_auto_import.TEXT_TOTAL_BUDGET_S", 0.1):
+            self.assertEqual(self._post_text(b"# A", stuck).status_code, 504)
+
+    def test_rejects_unusable_text_without_calling_ai(self) -> None:
+        from backend.app.services.problem_auto_import import MAX_TEXT_CHARS
+
+        calls = []
+
+        async def fake_post(url, headers=None, json=None):
+            calls.append(url)
+            return self._gemini_ok()
+
+        for data, status in ((b"\xff\xfe\x00a", 400), (b"  \n ", 400), (b"a" * (MAX_TEXT_CHARS + 1), 413)):
+            self.assertEqual(self._post_text(data, fake_post).status_code, status)
+        self.assertEqual(calls, [])
+
+    def test_zero_limits_mean_not_stated(self) -> None:
+        from backend.app.services.problem_auto_import import _parse_and_normalize_ai_json
+
+        res = _parse_and_normalize_ai_json(json.dumps({"time_limit_ms": 0, "memory_limit_mb": 0}))
+        self.assertEqual((res["time_limit_ms"], res["memory_limit_mb"]), (0, 0))
+
     def test_stops_trying_models_when_time_budget_is_spent(self) -> None:
         calls = []
 
